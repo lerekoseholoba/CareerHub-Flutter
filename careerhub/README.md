@@ -40,3 +40,7 @@ Keeping `salary` as `double?` on the model means the raw number stays available 
 **`Job.closed`** — When an employer manually closes a listing (position filled) or its closing date passes, CareerHub needs to guarantee `isOpen` is set to `false` every time this happens; a named constructor encodes that state transition as a single guaranteed step, rather than relying on every call site to remember to pass `isOpen: false` explicitly alongside the default constructor.
 
 **`Job.remote`** — When a company posts a fully remote role, CareerHub's business rule is that the listing has no physical office regardless of where the company itself is headquartered; a named constructor enforces `location` is always exactly `"Remote"` for this class of job, preventing inconsistent free-text entries like `"remote"`, `"Remote (SA)"`, or `"WFH"` that would break location-based filtering later.
+
+## Part 3 — Theming
+
+**Seed colour: `Colors.teal`.** I picked teal over the default Flutter blue because a job platform needs to read as trustworthy and calm (blue's territory, since users are making career decisions) without feeling as generic and corporate-cold as pure blue — teal keeps that trust while adding a touch of green's association with growth and opportunity, which fits a platform about advancing someone's career.
