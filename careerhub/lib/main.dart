@@ -1,122 +1,62 @@
-import 'package:flutter/material.dart';
+import '../lib/models/job.dart';
 
 void main() {
-  runApp(const MyApp());
-}
+  // 1. Fully populated job — every field set, salary present.
+  final fullyPopulatedJob = Job(
+    title: 'Senior Flutter Developer',
+    company: 'Nova Digital',
+    location: 'Cape Town',
+    salary: 45000,
+    closingDate: DateTime(2026, 8, 15),
+    description: 'Build and maintain CareerHub\'s mobile app.',
+    employmentType: 'Full-time',
+    isOpen: true,
+  );
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  // 2. Job with all nullable fields omitted — only required fields.
+  // salary and closingDate are the only nullable fields now, so this
+  // job still has location and description, just no pay or deadline.
+  final minimalJob = Job(
+    title: 'Junior Data Analyst',
+    company: 'Free State Insights',
+    location: 'Bloemfontein',
+    description: 'Support the analytics team with reporting and dashboards.',
+    employmentType: 'Contract',
+    isOpen: true,
+  );
 
-  // This widget is the root of your application.
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
-    );
-  }
-}
+  // 3. Closed job using the named constructor.
+  final closedJob = Job.closed(
+    title: 'Marketing Coordinator',
+    company: 'Bloem Retail Group',
+    location: 'Bloemfontein',
+    salary: 22000,
+    closingDate: DateTime(2026, 6, 1),
+    employmentType: 'Full-time',
+  );
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
+  // 4. Remote job using the other named constructor.
+  final remoteJob = Job.remote(
+    title: 'Backend Engineer',
+    company: 'Horizon Systems',
+    salary: null, // confidential
+    closingDate: DateTime(2026, 12, 1),
+    employmentType: 'Full-time',
+    isOpen: true,
+  );
 
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
+  final jobs = [fullyPopulatedJob, minimalJob, closedJob, remoteJob];
 
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
-  @override
-  State<MyHomePage> createState() => _MyHomePageState();
-}
-
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
-
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
+  for (final job in jobs) {
+    print(job);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
+  print('\n--- Targeted checks ---');
+  print('Fully populated job displaySalary: ${fullyPopulatedJob.displaySalary}');
+  print('Minimal job displaySalary: ${minimalJob.displaySalary}');
+  print('Closed job canApply (expect false): ${closedJob.canApply}');
+  print('Fully populated job canApply (expect true): ${fullyPopulatedJob.canApply}');
+  print('Minimal job canApply (expect true): ${minimalJob.canApply}');
+  print('Remote job location (expect "Remote"): ${remoteJob.location}');
+  print('Remote job displaySalary (expect Market-related): ${remoteJob.displaySalary}');
 }
