@@ -27,6 +27,8 @@ class JobCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     job.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
