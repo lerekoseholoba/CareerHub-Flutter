@@ -14,10 +14,17 @@ class CareerHubApp extends StatelessWidget {
     return MaterialApp(
       title: 'CareerHub Jobs',
       theme: ThemeData(
-        useMaterial3: true,
-        // Teal, not the Flutter-default blue — see README for why.
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+        useMaterial3: true,
       ),
+      darkTheme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.teal,
+          brightness: Brightness.dark,
+        ),
+        useMaterial3: true,
+      ),
+      themeMode: ThemeMode.system,
       home: const HomeScreen(),
     );
   }

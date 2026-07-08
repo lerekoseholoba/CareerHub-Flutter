@@ -116,3 +116,22 @@ The actual fix for `_StatusChip` isn't a straight red/green → error/tertiary s
 All three criteria are satisfied.
 
 **Cost of not extracting:** not line count — consistency risk. The color-role mapping from Question 3 exists in exactly one place today. The moment a second screen needs the same badge, that logic either gets copy-pasted (and the two copies will drift the first time someone tweaks one without remembering the other exists), or that screen has to pull in the whole `JobCard` just to borrow a fragment of it. A single visual vocabulary for "is this thing open" either lives in one testable, reusable place, or it doesn't — there's no middle ground once it's needed twice.
+
+## Part 3 — System-Aware Theming
+
+### 3a/3b — Implementation notes
+
+- `main.dart` now declares both `theme` and `darkTheme` from the **same seed colour** (`Colors.teal`, matching Assignment 1.1's choice), differing only in `brightness`, with `themeMode: ThemeMode.system` so the app follows the device setting automatically.
+- `JobStatusBadge` was promoted out of `job_card.dart` into its own file, `lib/widgets/job_status_badge.dart`, per the Question 4 extraction decision. Its background/text colours moved from the `withOpacity(0.1)` + hand-picked green/red from Assignment 1.1 to `colorScheme.tertiaryContainer`/`onTertiaryContainer` (open) and `colorScheme.errorContainer`/`onErrorContainer` (closed) — the M3-native container roles identified in the Question 3 audit, which are pre-tuned per brightness rather than being opacity math applied to a fixed colour.
+- `JobCard` no longer contains any `Colors.*` literal or any `TextStyle(fontSize: ..., fontWeight: ...)` construction. Every text element now pulls from `Theme.of(context).textTheme` (`titleMedium` for the job title, `bodyMedium` for company/description/salary, `bodySmall` for location/employment type/closing date), with `colorScheme.onSurfaceVariant` layered on via `.copyWith()` for the de-emphasized captions (company name, closing date) and the two icons.
+
+### 3c — Dark mode verification
+
+I can't run an Android emulator from this environment, so this checklist is what to confirm locally (Settings → Display → Dark theme on the emulator, or your device), rather than a claim that it's already been verified:
+
+- [ ] App bar, card backgrounds, and screen background all switch to their dark M3 tonal variants when the system theme changes — with no code change needed, since none of these are hardcoded.
+- [ ] `JobStatusBadge` stays legible in dark mode — `tertiaryContainer`/`errorContainer` are computed per-brightness by `ColorScheme.fromSeed`, so this should hold, but confirm no "light text on light background" surprises.
+- [ ] No card element shows a jarring hardcoded colour against the dark surface — since `grep` confirms zero `Colors.*` literals remain in `job_card.dart`, this should be structurally guaranteed, but a visual check catches anything the grep-level audit could have missed (e.g. a default widget colour that isn't obviously theme-derived).
+- [ ] Switch back to light mode and confirm the light theme still renders correctly, with nothing left in a dark-mode-only state.
+
+*(Screenshot placeholder — attach here once verified on-device.)*
