@@ -65,26 +65,60 @@ class HomeScreen extends StatelessWidget {
   // Visual-only for now — no filtering logic wired up until Day 3.
   static const List<String> _filters = ['All', 'Remote', 'Full-time'];
 
+  // Shared by both the ListView.builder and GridView.builder below, so the
+  // logic that turns an index into a JobCard exists in exactly one place
+  // regardless of which layout is currently active.
+  Widget _buildCard(BuildContext context, int index) {
+    return JobCard(job: _jobs[index]);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('CareerHub Jobs')),
-      // Column, not just ListView.builder directly, because the filter
-      // chip row needs to sit pinned above the scrolling list rather than
-      // scroll away with it (see README, Assignment-1.2, Question 1).
+      // Column, not just the scrollable content directly, because the
+      // filter chip row needs to sit pinned above it rather than scroll
+      // away with it (see README, Assignment-1.2, Question 1).
       body: Column(
         children: [
           _FilterChipRow(filters: _filters),
           // Expanded is the fix from Question 1: Column hands its children
-          // an unbounded height by default, which ListView.builder cannot
-          // accept. Expanded forces Column to compute the remaining
-          // bounded space (screen height minus the chip row) and pass
-          // that down as a tight constraint instead.
+          // an unbounded height by default, which a scrolling viewport
+          // cannot accept. Expanded forces Column to compute the remaining
+          // bounded space (screen height minus the chip row) and pass that
+          // down as a tight constraint instead.
+          //
+          // LayoutBuilder wraps only this scrollable region — not the
+          // Scaffold, not the filter chip row — because it's only the
+          // content below the chips that needs to change shape at the
+          // 600px breakpoint.
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: _jobs.length,
-              itemBuilder: (context, index) => JobCard(job: _jobs[index]),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 600) {
+                  return ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemCount: _jobs.length,
+                    itemBuilder: _buildCard,
+                  );
+                }
+
+                return GridView.builder(
+                  padding: const EdgeInsets.all(8),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    // 1.5 — justified in the README, Assignment-1.2,
+                    // Question 2b: width÷height at a 600px breakpoint with
+                    // 2 columns and 8px spacing gives a ~280×190 cell,
+                    // 280 ÷ 190 ≈ 1.47, rounded to a clean 1.5.
+                    childAspectRatio: 1.5,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                  ),
+                  itemCount: _jobs.length,
+                  itemBuilder: _buildCard,
+                );
+              },
             ),
           ),
         ],
