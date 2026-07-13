@@ -18,6 +18,7 @@ final jobsProvider = FutureProvider<List<Job>>((ref) async {
   return [
     // 1. Fully populated, open job — every field set, salary present.
     Job(
+      id: 1,
       title: 'Senior Flutter Developer',
       company: 'Nova Digital',
       location: 'Cape Town',
@@ -32,6 +33,7 @@ final jobsProvider = FutureProvider<List<Job>>((ref) async {
     // 2. Open job with no salary — displaySalary must fall back to
     // "Market-related" and the card must show no blank/N/A in its place.
     Job(
+      id: 2,
       title: 'Junior Data Analyst',
       company: 'Free State Insights',
       location: 'Bloemfontein',
@@ -45,6 +47,7 @@ final jobsProvider = FutureProvider<List<Job>>((ref) async {
     // false and the status chip must read "Closed". Still Full-time, so
     // the "Full-time" filter has more than one match to test against.
     Job.closed(
+      id: 3,
       title: 'Marketing Coordinator',
       company: 'Bloem Retail Group',
       location: 'Bloemfontein',
@@ -59,6 +62,7 @@ final jobsProvider = FutureProvider<List<Job>>((ref) async {
     // "Remote", satisfying the "Remote" filter chip. Also Full-time, so
     // it satisfies both non-"All" filters at once.
     Job.remote(
+      id: 4,
       title: 'Backend Engineer',
       company: 'Horizon Systems',
       description: "Design and maintain CareerHub's job-matching API.",

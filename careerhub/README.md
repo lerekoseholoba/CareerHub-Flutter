@@ -185,3 +185,230 @@ The distinction exists because `build()` and a callback like `onSelected` have f
 - The simulated network delay is 1.5 seconds (`Future.delayed`), satisfying the "loading state visible for at least one second" requirement.
 - The filter predicate matches real `Job` fields: `"Remote"` matches `job.location == 'Remote'`, `"Full-time"` matches `job.employmentType == 'Full-time'`. The seed data guarantees at least one job matches each — `Backend Engineer` (`Job.remote`) satisfies both simultaneously, and `Senior Flutter Developer` / `Marketing Coordinator` also satisfy `"Full-time"`.
 - `test/home_screen_test.dart` replaces the default counter-app stub with tests that account for both failure modes above.
+
+# CareerHub — Routing Decisions
+
+## Part 1 — Written Decisions
+**Date: 2026-07-13**
+
+These decisions are made *before* any router code is written, based on the
+existing Riverpod/Job model codebase (`Job`, `jobsProvider`,
+`selectedFilterProvider`, `filteredJobsProvider`, `HomeScreen`, `JobCard`).
+
+---
+
+### QUESTION 1 — Route Tree
+
+CareerHub has three top-level destinations that make sense as permanent,
+always-reachable tabs (Jobs, Saved, Profile), plus one screen that only
+exists as a "drill-in" from a list: the job detail screen.
+
+```
+/                                          redirect → /jobs                    [n/a]
+
+StatefulShellRoute  (bottom NavigationBar lives here)                          [SHELL ROOT]
+│
+├── Branch 0 — Jobs tab
+│   └── /jobs                              JobsListScreen                     [INSIDE shell]
+│         └── /jobs/:jobId                 JobDetailScreen                    [OUTSIDE shell]
+│                                           (pushed on the root Navigator,
+│                                            on top of the shell — full
+│                                            screen, no NavigationBar)
+│
+├── Branch 1 — Saved tab
+│   └── /saved                             SavedJobsScreen                    [INSIDE shell]
+│         └── /saved/:jobId                JobDetailScreen (same screen,      [OUTSIDE shell]
+│                                            reused route, different parent)
+│
+└── Branch 2 — Profile tab
+    └── /profile                           ProfileScreen                     [INSIDE shell]
+```
+
+**Table form:**
+
+| Path            | Screen              | Inside / Outside Shell |
+|-----------------|----------------------|-------------------------|
+| `/`             | (redirect to `/jobs`) | n/a                    |
+| `/jobs`         | JobsListScreen        | Inside (Jobs tab)      |
+| `/jobs/:jobId`  | JobDetailScreen       | Outside                |
+| `/saved`        | SavedJobsScreen       | Inside (Saved tab)     |
+| `/saved/:jobId` | JobDetailScreen       | Outside                |
+| `/profile`      | ProfileScreen         | Inside (Profile tab)   |
+
+**Is the job detail screen inside or outside the shell?**
+
+Outside. No NavigationBar on the detail screen.
+
+*Justification (UX, not code):* The NavigationBar exists to let the user
+jump between top-level destinations that they treat as *places they live*
+— the jobs feed, their saved list, their profile. The detail screen is not
+a place the user lives; it's a temporary, focused read of one job's
+content that they arrived at from a list and expect to leave the same way
+they came. Keeping the NavigationBar visible on the detail screen would
+imply the user could tap "Saved" or "Profile" mid-read and expect to come
+*back* to that same job — but that's not how anyone uses a job board.
+Removing the tab bar also reclaims vertical space for the thing the user
+actually asked to see (the description, requirements, salary), signals
+"you have drilled into something," and matches the system back gesture's
+job: undo exactly one step, back to the list, nothing else.
+
+*Real app comparison:* **LinkedIn.** Tapping a job posting in the Jobs
+feed opens a full-screen job detail page — no bottom tab bar — with a
+back arrow in the top-left. Switching to the "Home" or "Notifications" tab
+is only possible after backing out of that detail view first. LinkedIn
+never lets you jump tabs while sitting inside a single job's detail,
+because that detail is a temporary focus state, not a destination.
+
+**What URL is active when the user first opens the app?**
+`/jobs` (via the `/` → `/jobs` redirect).
+
+**What URL is active when they are reading the detail for the third job in
+the list?**
+`/jobs/:jobId`, where `:jobId` is that job's actual `id` field — e.g.
+`/jobs/3` — *not* its position in the currently filtered list (see
+Question 3 for why those are different things).
+
+**What does the system back button do from the detail screen?**
+It pops `/jobs/:jobId` off the root Navigator, revealing `/jobs`
+underneath exactly as it was left — same scroll position, same selected
+filter chip — because the shell branch's navigator was never destroyed,
+only covered.
+
+**What if the user opened the app directly to `/jobs/3` via a notification
+tap, then pressed back — where should they land, and does the route tree
+support it?**
+
+They should land on `/jobs` (the Jobs list, "All" filter, top of list) —
+not on a closed app, and not on a blank screen. This is exactly what
+Airbnb does: tap a "your reservation was confirmed" notification, land
+straight on that listing's full detail page, press back, and you're on
+the *Explore* list, not dumped out of the app.
+
+This route tree supports it **only if `/jobs/:jobId` is declared as a
+child route of `/jobs` inside the shell's branch** (as shown in the tree
+above), rather than as an unrelated top-level route. GoRouter builds the
+navigation stack from the URL's route hierarchy, so a direct deep link to
+`/jobs/3` causes GoRouter to synthesize the full ancestor stack —
+`/jobs` first, then `/jobs/3` on top — even though the user never
+manually visited `/jobs` in that session. The detail route itself still
+uses a `parentNavigatorKey` pointing at the *root* navigator (not the
+branch's own navigator) so that it renders full-screen, outside the
+shell's chrome, while GoRouter's logical route tree still treats it as
+"underneath is `/jobs`." Without that parent/child relationship, a cold
+deep link to `/jobs/3` would have nothing beneath it on the stack, and
+back would exit the app instead of revealing the list.
+
+---
+
+### QUESTION 2 — `context.go` vs `context.push`
+
+| # | Action | Method | Why (in terms of back-button expectation) |
+|---|--------|--------|--------------------------------------------|
+| a | Tap a job card → detail slides in | `context.push` | The user expects back to undo *this one step* and return to the list exactly as they left it — `push` adds a new page on top rather than replacing, so the list is preserved underneath. |
+| b | Tap "Saved" tab in NavigationBar | `context.go` | Switching tabs is changing *where you are*, not drilling into something — the user does not expect back to cycle backwards through every tab they've visited, so `go` updates the current location without growing the stack. |
+| c | "Log Out" button | `context.go` (to `/login`), replacing the whole stack | Once logged out, there is no authenticated state to "undo" back into — `go` moves to a new top-level location and discards the previous stack, so pressing back from the login screen can't reveal a screen that requires a session that no longer exists. |
+| d | "Browse Similar Roles" → jobs list with a filter pre-applied | `context.go` to `/jobs` (setting the filter state) | Treated as a repositioning of the one tab the user is already in, not a drill-down — see below for why the alternative is the wrong one. |
+
+**For (d), the wrong choice:** using `context.push` to shove a *second*
+instance of the jobs-list route on top of the existing
+`/jobs → /jobs/:jobId` stack. If you do this, the back stack becomes
+`/jobs → /jobs/:jobId → /jobs (filtered)`, and pressing the system back
+button from that new filtered list doesn't take the user to their tab —
+it takes them back to the *original job detail* they just came from, and
+only after backing out of that again do they reach the original,
+unfiltered list. The user experiences a "why do I have two job lists
+stacked on top of each other" moment: repeated back presses feel like
+they're not going anywhere, filters seem to "stick" across list screens
+that are actually different route instances, and the tab bar's own
+back-stack grows unbounded every time they click "Browse Similar Roles"
+from a new detail screen.
+
+---
+
+### QUESTION 3 — Why IDs in URLs, Not Objects or Indices
+
+At the product level, using the job's position in the *currently
+filtered* list as the URL parameter breaks the one guarantee a URL is
+supposed to give you: that the same URL means the same thing every time
+you visit it. A list position is a property of *the view*, not of the
+job — it changes the instant the filter, sort order, or underlying data
+changes, while the URL string itself stays exactly the same.
+
+**Scenario 1 — filter chips (Assignment 1.3):** With the "All" chip
+selected, position 2 (the third card) is *Marketing Coordinator*. Tap the
+"Full-time" chip — the list re-filters, and position 2 is now
+*Backend Engineer* (a completely different job, different company,
+different salary). If the URL for "the third item" were `/jobs/2` in
+both cases, that single URL string would silently point at two unrelated
+jobs depending on which chip happened to be selected the moment someone
+navigated it — including if the app is relaunched with the default
+filter reset to "All" while a saved/shared link assumed "Full-time" was
+still active.
+
+**Scenario 2 — data changes underneath the list:** Suppose the user opens
+the app, sees *Marketing Coordinator* at position 2 under "All," and
+backgrounds the app to check something else. A new job is posted while
+they're away, or an existing one is closed and removed from the open-jobs
+default view. When they return and the list re-fetches, everything shifts
+by one slot — position 2 is now a brand-new listing that has nothing to
+do with the *Marketing Coordinator* the user originally meant. Same
+index, different job, with no filter chip even involved this time.
+
+**Push notification paragraph:** For a position-based URL like "position
+2" to correctly reopen *Senior Flutter Developer*'s detail screen from a
+notification, the app would need to guarantee that, at the exact moment
+the notification is tapped, the jobs list is loaded with precisely the
+same underlying data set, in precisely the same order, under precisely
+the same filter selection that was active when the notification was
+generated — with no jobs added, removed, reordered, or re-sorted in the
+interim, and with the app not having been killed and relaunched to its
+default filter state in between. None of that can be guaranteed: the
+notification might arrive hours or days after it was generated, the user
+might tap it after the app process was fully killed (so it launches fresh
+with the default "All" filter and a brand-new network fetch), and the
+backend job list is not static — postings close, new ones appear, and
+sort order can depend on things like "recently posted" that change every
+time the list is fetched. A stable `id` field on `Job`, independent of
+any view state, is the only thing that survives all of that.
+
+---
+
+### QUESTION 4 — What the Test Is About to Break, and Why
+
+**What changes when `MaterialApp` becomes `MaterialApp.router`:**
+`MaterialApp` builds its widget tree directly from a `home` widget — the
+test's very first pumped frame contains that widget and everything under
+it, with a single, synchronously-built `Navigator`. `MaterialApp.router`
+instead hands navigation off to a `RouterDelegate`/`RouteInformationParser`
+pair (GoRouter): the widget that actually gets shown is resolved by
+GoRouter parsing a location string and building a page for it, which is
+one more layer of indirection than a hard-coded `home` widget. The test
+engine still finds widgets the same way (by walking the built tree after
+a pump), but *what's in that tree on the first pump* now depends on
+GoRouter having resolved `initialLocation` into a concrete page — if
+GoRouter does any redirect logic or needs a frame to settle, the widget
+the test finds immediately after `pumpWidget` may not yet be the one the
+old test assumed.
+
+**Where does the test land, and does it match assertions?**
+With `initialLocation: '/jobs'`, GoRouter resolves straight to the
+`JobsListScreen` (the same screen `HomeScreen` was serving before), so the
+test still lands on the jobs list — the same widgets (`CircularProgressIndicator`,
+then job cards, status badges, filter chips) are still the first thing
+built. As long as the widget previously named `HomeScreen` is simply
+mounted at the `/jobs` route (rather than the app requiring, say, a login
+redirect before reaching `/jobs`), the existing assertions still describe
+the correct first screen.
+
+**Does the test need changes to see the jobs list?**
+Structurally, no extra assertions are needed to *see* the jobs list — the
+same `find.text(...)`/`find.byType(...)` calls still apply once the route
+resolves, because the underlying screen and its Riverpod providers are
+unchanged. What *does* need to change is the pump call: `tester.pumpWidget(const ProviderScope(child: CareerHubApp()))`
+now pumps an app whose root widget is a `Router`, not a `Navigator`
+directly holding `HomeScreen` — so an additional `await tester.pump();`
+immediately after the initial `pumpWidget` is the safe way to let
+GoRouter's delegate finish resolving `initialLocation` and build the
+`/jobs` page before the loading-state assertions run. Without that extra
+pump, a test that asserts on the very first frame risks catching GoRouter
+mid-resolution rather than the `JobsListScreen`'s own `CircularProgressIndicator`.

@@ -3,6 +3,7 @@
 /// Nullability on each field reflects a deliberate domain decision — see
 /// README.md Question 1 for the justification behind each choice.
 class Job {
+  final int id;
   final String title;
   final String company;
   final String location;
@@ -13,6 +14,7 @@ class Job {
   final bool isOpen;
 
   Job({
+    required this.id,
     required this.title,
     required this.company,
     required this.location,
@@ -27,6 +29,7 @@ class Job {
   /// or its closing date has passed. `isOpen` is guaranteed false so no
   /// caller can forget to set it (see README Question 4).
   Job.closed({
+    required this.id,
     required this.title,
     required this.company,
     required this.location,
@@ -40,6 +43,7 @@ class Job {
   /// "Remote" so location-based filtering never has to deal with
   /// inconsistent free-text variants (see README Question 4).
   Job.remote({
+    required this.id,
     required this.title,
     required this.company,
     this.salary,
@@ -72,7 +76,7 @@ class Job {
     final closing = closingDate == null
         ? 'none'
         : '${closingDate!.year}-${closingDate!.month.toString().padLeft(2, '0')}-${closingDate!.day.toString().padLeft(2, '0')}';
-    return 'Job(title: "$title", company: "$company", '
+    return 'Job(id: $id, title: "$title", company: "$company", '
         'location: $location, type: $employmentType, '
         'isOpen: $isOpen, canApply: $canApply, salary: $displaySalary, '
         'closingDate: $closing)';

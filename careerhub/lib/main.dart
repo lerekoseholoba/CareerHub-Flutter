@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'screens/home_screen.dart';
+import 'router/app_router.dart';
 
 void main() {
   runApp(
     // ProviderScope must sit above everything that calls ref.watch or
-    // ref.read — including HomeScreen, now a ConsumerWidget. Without it,
-    // any provider read throws immediately.
+    // ref.read — including HomeScreen (via the router) and JobDetailScreen,
+    // both ConsumerWidgets. Without it, any provider read throws immediately.
     const ProviderScope(
       child: CareerHubApp(),
     ),
@@ -19,7 +19,7 @@ class CareerHubApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return MaterialApp.router(
       title: 'CareerHub Jobs',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
@@ -33,7 +33,7 @@ class CareerHubApp extends StatelessWidget {
         useMaterial3: true,
       ),
       themeMode: ThemeMode.system,
-      home: const HomeScreen(),
+      routerConfig: appRouter,
     );
   }
 }
