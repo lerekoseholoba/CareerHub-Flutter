@@ -1,9 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'screens/home_screen.dart';
 
 void main() {
-  runApp(const CareerHubApp());
+  runApp(
+    // ProviderScope must sit above everything that calls ref.watch or
+    // ref.read — including HomeScreen, now a ConsumerWidget. Without it,
+    // any provider read throws immediately.
+    const ProviderScope(
+      child: CareerHubApp(),
+    ),
+  );
 }
 
 class CareerHubApp extends StatelessWidget {

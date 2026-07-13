@@ -135,3 +135,53 @@ I can't run an Android emulator from this environment, so this checklist is what
 - [ ] Switch back to light mode and confirm the light theme still renders correctly, with nothing left in a dark-mode-only state.
 
 *(Screenshot placeholder — attach here once verified on-device.)*
+
+---
+
+# Assignment-1.3 — CareerHub: Live State & Reactive Filters
+
+*Date: 2026-07-12*
+
+## Part 1 — Written Decisions
+
+### Question 1 — `ref.watch` versus `ref.read`
+
+The distinction exists because `build()` and a callback like `onSelected` have fundamentally different lifetimes and purposes: `build()` runs to *describe the current UI for the current state*, and needs to be re-run automatically whenever that state changes, while a callback runs *once, in response to a single user action*, and its job is to cause a state change, not to keep displaying one. `ref.watch` subscribes the widget to the provider — it registers "rebuild me whenever this value changes" — which is exactly right inside `build()` but actively wrong inside `onSelected`, because a callback is not a widget lifecycle method Riverpod can safely re-invoke; calling `ref.watch` there would try to add a subscription every time the chip is tapped, leaking listeners and throwing in debug mode, since watching is only valid during the widget's own build. `ref.read`, by contrast, does the opposite: it reaches in once, right now, grabs the current value, and creates no subscription at all — perfectly fine for "read the value once so I can update it" inside a callback, but useless inside `build()`, because the widget would render once with whatever the value happened to be at that moment and then never rebuild again when it changed. If I got it backwards, the user would observe two different failures: with `watch` inside `onSelected`, the app would likely crash or throw an assertion error the moment a chip is tapped; with `read` inside `build()`, the app wouldn't crash at all — it would just look broken, since tapping a filter chip would silently do nothing to the visible list, because the widget that renders the jobs was never told to listen for the filter changing.
+
+### Question 2 — Choosing the right provider for each piece of state
+
+| State | Provider type | Justification |
+|---|---|---|
+| Full list of jobs (async, simulated delay) | `FutureProvider<List<Job>>` | It's a one-shot asynchronous load with no ongoing stream of updates, so it needs exactly the provider type that wraps a `Future` and automatically exposes it to the UI as `AsyncValue<List<Job>>` (loading/data/error) without me writing that state machine by hand. |
+| Selected filter chip label | `StateProvider<String>` | It's a single, simple, synchronously-mutable piece of UI state with no async work and no derivation involved, which is precisely the narrow case `StateProvider` exists for. |
+| Filtered list (derived) | `Provider<AsyncValue<List<Job>>>` | It's pure computation from two other providers with no state of its own — a plain `Provider` recomputes automatically whenever either of its watched dependencies changes, which is exactly what a derived value should do, and it never needs to be written to directly. |
+
+**The `StateProvider<List<Job>>` + manual update suggestion:** this introduces a **stale-state / cache-invalidation bug** — specifically, a **derived-state synchronization bug**, where a value that should always be a pure function of its inputs is instead stored as its own independent copy that someone has to remember to update, and eventually forgets to. Concretely, in CareerHub: imagine the jobs list refreshes (Week 2's live API call, or even just this week's simulated reload) while the "Full-time" filter is selected. If the filtered list is its own manually-managed `StateProvider`, the developer has to remember to re-run the filter and write the new result into it *every single place* the jobs list can change — miss even one (a pull-to-refresh handler, a retry-after-error button, a background poll), and the user now sees a filtered list that reflects the *old* jobs data even though the underlying job list has already moved on, with no error, no warning, just quietly wrong information sitting on screen until something eventually forces a full rebuild.
+
+### Question 3 — `AsyncValue` and your UI contract
+
+| `AsyncValue` state | What the UI renders | Why |
+|---|---|---|
+| Loading | A centered `CircularProgressIndicator` | It respects the user by honestly signaling that work is in progress, rather than showing an empty list that could be mistaken for "there are no jobs." |
+| Data | The list/grid of `JobCard`s built from the loaded jobs | This is the entire point of the screen — once the data is ready, get out of the way and show it. |
+| Error | A centered error message (and, ideally, a retry action) | It respects the user by telling them plainly that something went wrong instead of leaving them staring at a blank or frozen screen with no explanation. |
+
+**The fourth condition:** an **empty result set** — the data arrived successfully, but the *filtered* list has zero items (e.g. a chip is selected whose label matches no job in the current data). If I forget to check for this, the user sees a screen that has silently gone blank the instant they tapped a chip, indistinguishable from a bug or a crash, with nothing telling them whether the app is broken, still loading, or genuinely just has no matching jobs. I handle it by checking `list.isEmpty` inside the `data` branch and rendering an explicit "No jobs match this filter" message instead of an empty `ListView`.
+
+### Question 4 — What your test is about to break, and why
+
+**Note:** the current `test/` file in this project is actually the untouched default Flutter counter-app template (`0`/`1`/`Icons.add`), not a test of `HomeScreen` or job cards — so, strictly, it doesn't check for job cards at all yet. The two failure modes below describe what would happen — and now does happen, in the replacement test — once a real test that pumps `HomeScreen` and checks for job cards exists.
+
+**Failure mode 1 — architecture change to `ConsumerWidget`.** `HomeScreen` (and `_FilterChipRow` under it) now call `ref.watch(...)`, which requires a `WidgetRef` sourced from a `ProviderScope` somewhere above them in the tree. `main.dart` already wraps `CareerHubApp` in `ProviderScope`, so a test that pumps `CareerHubApp` is fine — but a test that pumps `HomeScreen` in isolation (`tester.pumpWidget(const HomeScreen())`) would throw immediately, since there's no `ProviderScope` ancestor to resolve the provider reads. **Fix:** any test pumping `HomeScreen` alone must wrap it — `tester.pumpWidget(const ProviderScope(child: MaterialApp(home: HomeScreen())))` — so the widget tree satisfies the same contract `main.dart` provides in the real app.
+
+**Failure mode 2 — the async loading delay.** The job list now arrives via `FutureProvider` after a simulated 1.5s delay, so the very first frame after `pumpWidget` is the **loading** state — no `JobCard`s exist yet. A test that pumps once and immediately asserts on job cards is checking the UI at the exact moment it's designed to show a spinner, not data — `find.text('Senior Flutter Developer')` (or similar) returns `findsNothing` there, and the test fails, correctly, since the code is honoring the loading state as intended. **Fix:** after `pumpWidget`, call `await tester.pump(const Duration(seconds: 2))` (long enough to clear the 1.5s delay) before asserting the job cards are present — the assertion has to move to after that extra pump, not immediately after the first one.
+
+## Part 2 — Provider Architecture
+
+- `flutter_riverpod` added to `pubspec.yaml`.
+- `runApp` in `main.dart` wrapped in `ProviderScope`.
+- `lib/providers/job_providers.dart` created, holding all three providers justified in Question 2: `jobsProvider` (`FutureProvider<List<Job>>`), `selectedFilterProvider` (`StateProvider<String>`), and `filteredJobsProvider` (`Provider<AsyncValue<List<Job>>>`).
+- The job list is no longer a field on `HomeScreen` — it lives entirely in `jobsProvider`. `HomeScreen` is now a `ConsumerWidget`.
+- The simulated network delay is 1.5 seconds (`Future.delayed`), satisfying the "loading state visible for at least one second" requirement.
+- The filter predicate matches real `Job` fields: `"Remote"` matches `job.location == 'Remote'`, `"Full-time"` matches `job.employmentType == 'Full-time'`. The seed data guarantees at least one job matches each — `Backend Engineer` (`Job.remote`) satisfies both simultaneously, and `Senior Flutter Developer` / `Marketing Coordinator` also satisfy `"Full-time"`.
+- `test/home_screen_test.dart` replaces the default counter-app stub with tests that account for both failure modes above.

@@ -86,11 +86,24 @@ class JobCard extends StatelessWidget {
                 // model — collection-if means this Text simply doesn't
                 // exist in the tree when there's no deadline, rather than
                 // rendering an empty label or a placeholder.
+                //
+                // Wrapped in Flexible (not left as a bare Text) because
+                // this Row has no width cap of its own: in the GridView
+                // layout (>=600px width), the cell is much narrower than
+                // in the ListView layout, and salary + closing-date text
+                // together can exceed that width. Flexible lets this
+                // specific piece of secondary information shrink and
+                // ellipsize instead of forcing the Row to overflow.
                 if (job.closingDate != null)
-                  Text(
-                    'Closes ${_formatDate(job.closingDate!)}',
-                    style: textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                  Flexible(
+                    child: Text(
+                      'Closes ${_formatDate(job.closingDate!)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
               ],
