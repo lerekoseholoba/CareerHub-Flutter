@@ -6,7 +6,7 @@ import 'package:careerhub/main.dart';
 
 void main() {
   testWidgets(
-    'shows loading, then renders job cards, status badges, and filter chips',
+    'shows loading, then renders job cards, status badges, filter chips, and nav bar',
     (WidgetTester tester) async {
       // Fix for failure mode 1 (Question 4): CareerHubApp on its own has
       // no ProviderScope — that wrapping only happens inside main()'s
@@ -66,6 +66,20 @@ void main() {
       // Engineer) all show "Full-time" as their employment type — so
       // this targets the FilterChip specifically.
       expect(find.widgetWithText(FilterChip, 'Full-time'), findsOneWidget);
+
+      // --- NavigationBar destinations render correctly ---
+      // These labels ("Jobs", "Profile") are new text that didn't exist
+      // in the tree before go_router's StatefulShellRoute added the
+      // bottom NavigationBar. Checked for collisions against every
+      // existing find.text(...) assertion above: the AppBar title is
+      // the whole string 'CareerHub Jobs', not the bare word 'Jobs', so
+      // find.text matches (which require an exact, whole-string match)
+      // don't collide with it, and 'Profile' doesn't appear anywhere
+      // else on screen. So both stay findsOneWidget with no existing
+      // count needing to change.
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.text('Jobs'), findsOneWidget);
+      expect(find.text('Profile'), findsOneWidget);
     },
   );
 
