@@ -1,47 +1,99 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:careerhub/main.dart';
 
 void main() {
-  testWidgets('shows a loading indicator, then renders job cards',
-      (WidgetTester tester) async {
-    // CareerHubApp already includes ProviderScope in main.dart, so
-    // pumping it directly satisfies the ConsumerWidget contract that
-    // HomeScreen and _FilterChipRow now depend on. See README,
-    // Assignment-1.3, Question 4 — failure mode 1.
-    await tester.pumpWidget(const CareerHubApp());
+  testWidgets(
+    'shows loading, then renders job cards, status badges, and filter chips',
+    (WidgetTester tester) async {
+      // Fix for failure mode 1 (Question 4): CareerHubApp on its own has
+      // no ProviderScope — that wrapping only happens inside main()'s
+      // runApp() call, which this test never runs. So the test has to
+      // recreate that same wrapping itself, or every ref.watch/ref.read
+      // call in HomeScreen and its chips throws "No ProviderScope found".
+      await tester.pumpWidget(
+        const ProviderScope(child: CareerHubApp()),
+      );
 
-    // Immediately after the first pump, jobsProvider is still loading
-    // (the simulated network delay hasn't elapsed), so the UI should be
-    // showing the spinner and no job data yet — asserting this pins
-    // down the exact behaviour Question 4 (failure mode 2) predicted.
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(find.text('Senior Flutter Developer'), findsNothing);
+      // --- Loading phase ---
+      // Immediately after the first pump, jobsProvider's simulated
+      // delay has not elapsed yet, so the screen must be showing the
+      // spinner and nothing from the data state.
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Senior Flutter Developer'), findsNothing);
 
-    // Advance the fake clock past the 1.5s simulated delay before
-    // asserting on data — this is the fix for failure mode 2.
-    await tester.pump(const Duration(seconds: 2));
+      // Fix for failure mode 2 (Question 4): advance the fake clock
+      // past the 1.5s simulated delay before asserting on data — the
+      // assertion has to move to after this extra pump.
+      //
+      // NOTE: this can't be pumpAndSettle() here, because the screen is
+      // still showing an indeterminate CircularProgressIndicator at this
+      // point, and that animation never naturally "settles" — calling
+      // pumpAndSettle while it's on screen loops until it times out.
+      // Instead: jump the fake clock forward in one pump (this doesn't
+      // require the animation to settle, it just advances time), then
+      // do one plain pump() with no duration to flush the rebuild that
+      // the now-completed Future triggers.
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
 
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.text('Senior Flutter Developer'), findsOneWidget);
-  });
+      // --- Loading indicator gone ---
+      expect(find.byType(CircularProgressIndicator), findsNothing);
 
-  testWidgets('tapping a filter chip updates the visible job list',
-      (WidgetTester tester) async {
-    await tester.pumpWidget(const CareerHubApp());
-    await tester.pump(const Duration(seconds: 2));
+      // --- All four job cards render ---
+      expect(find.text('Senior Flutter Developer'), findsOneWidget);
+      expect(find.text('Junior Data Analyst'), findsOneWidget);
+      expect(find.text('Marketing Coordinator'), findsOneWidget);
+      expect(find.text('Backend Engineer'), findsOneWidget);
 
-    // Before filtering: the Contract-only "Junior Data Analyst" is
-    // visible, since "All" is selected by default.
-    expect(find.text('Junior Data Analyst'), findsOneWidget);
+      // --- Status badges render correctly ---
+      // 3 open jobs (Senior Flutter Developer, Junior Data Analyst,
+      // Backend Engineer) and 1 closed job (Marketing Coordinator).
+      expect(find.text('Open'), findsNWidgets(3));
+      expect(find.text('Closed'), findsOneWidget);
 
-    // Tap the "Remote" chip.
-    await tester.tap(find.text('Remote'));
-    await tester.pump();
+      // --- Filter chips render correctly ---
+      expect(find.byType(FilterChip), findsNWidgets(3));
+      expect(find.text('All'), findsOneWidget);
+      // find.text('Remote') would be ambiguous here too — the Backend
+      // Engineer job card also shows "Remote" as its location — so this
+      // targets the FilterChip specifically.
+      expect(find.widgetWithText(FilterChip, 'Remote'), findsOneWidget);
+      // find.text('Full-time') would be ambiguous here too — three job
+      // cards (Senior Flutter Developer, Marketing Coordinator, Backend
+      // Engineer) all show "Full-time" as their employment type — so
+      // this targets the FilterChip specifically.
+      expect(find.widgetWithText(FilterChip, 'Full-time'), findsOneWidget);
+    },
+  );
 
-    // Only the remote job (Backend Engineer) should remain.
-    expect(find.text('Backend Engineer'), findsOneWidget);
-    expect(find.text('Junior Data Analyst'), findsNothing);
-  });
+  testWidgets(
+    'tapping a filter chip narrows the visible job list',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(child: CareerHubApp()),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+
+      // Default "All" filter shows the Contract job.
+      expect(find.text('Junior Data Analyst'), findsOneWidget);
+
+      // find.text('Remote') is ambiguous here: the Backend Engineer job
+      // card also displays "Remote" as its location text, so there are
+      // two matching widgets on screen. find.widgetWithText narrows the
+      // search to a FilterChip specifically that contains that label.
+      await tester.tap(find.widgetWithText(FilterChip, 'Remote'));
+      // FilterChip's own selection/ripple animation is finite, so
+      // pumpAndSettle is safe here (no indeterminate animation left on
+      // screen once data has loaded).
+      await tester.pumpAndSettle();
+
+      // Only the remote job remains.
+      expect(find.text('Backend Engineer'), findsOneWidget);
+      expect(find.text('Junior Data Analyst'), findsNothing);
+    },
+  );
 }
