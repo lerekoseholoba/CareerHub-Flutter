@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../models/job.dart';
 import '../providers/job_providers.dart';
@@ -15,8 +16,16 @@ class HomeScreen extends ConsumerWidget {
   // Shared by both the ListView.builder and GridView.builder below, so the
   // logic that turns an index into a JobCard exists in exactly one place
   // regardless of which layout is currently active.
+  //
+  // Wrapped in InkWell so every card is tappable, and navigation always
+  // goes by job.id — never by `index`, which is just this card's position
+  // in whatever list happens to be currently filtered/displayed.
   Widget _buildCard(BuildContext context, List<Job> jobs, int index) {
-    return JobCard(job: jobs[index]);
+    final job = jobs[index];
+    return InkWell(
+      onTap: () => context.go('/jobs/${job.id}'),
+      child: JobCard(job: job),
+    );
   }
 
   @override
