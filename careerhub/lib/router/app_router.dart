@@ -5,7 +5,7 @@ import '../screens/home_screen.dart';
 import '../screens/job_detail_screen.dart';
 import '../screens/profile_screen.dart';
 import '../widgets/scaffold_with_nav_bar.dart';
-
+// this file tells us tells us how to navigate between the different screens in the app. It defines the routes and how they are structured, including the navigation bar and the different branches for jobs and profile.
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<NavigatorState> _jobsBranchNavigatorKey =
     GlobalKey<NavigatorState>();
@@ -35,7 +35,7 @@ final GoRouter appRouter = GoRouter(
                   // to the root navigator.
                   path: ':jobId',
                   builder: (context, state) {
-                    final id = int.parse(state.pathParameters['jobId']!);
+                    final id = state.pathParameters['jobId']!;
                     return JobDetailScreen(jobId: id);
                   },
                 ),

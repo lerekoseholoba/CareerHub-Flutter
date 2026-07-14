@@ -9,7 +9,7 @@ import '../providers/job_providers.dart';
 /// app_router.dart) and looks the job up itself — it never trusts a
 /// position in any list.
 class JobDetailScreen extends ConsumerWidget {
-  final int jobId;
+  final String jobId;
 
   const JobDetailScreen({super.key, required this.jobId});
 
