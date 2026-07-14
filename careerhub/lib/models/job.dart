@@ -1,9 +1,11 @@
+import 'package:careerhub/data/job_dto.dart';
+
 /// Represents a single job listing on CareerHub.
 ///
 /// Nullability on each field reflects a deliberate domain decision — see
 /// README.md Question 1 for the justification behind each choice.
 class Job {
-  final int id;
+  final String id;
   final String title;
   final String company;
   final String location;
@@ -52,6 +54,35 @@ class Job {
     required this.employmentType,
     required this.isOpen,
   }) : location = 'Remote';
+
+  /// Translation layer between CareerHub API's JobDto and this model:
+  /// - `id` is a Guid on the API, so it's a String here rather than an int
+  /// - `employmentType` arrives as the JobType enum's int index
+  ///   (0=FullTime, 1=PartTime, 2=Contract, 3=Internship) and is mapped
+  ///   to its display string here
+  /// - `salaryMin`/`salaryMax` are averaged into this model's single
+  ///   nullable `salary`
+  /// - the API never returns a closing date on JobResponse, so
+  ///   `closingDate` is always null when built from the API
+  factory Job.fromDto(JobDto dto) {
+    return Job(
+      id: dto.id,
+      title: dto.title,
+      company: dto.company,
+      location: dto.location,
+      salary: (dto.salaryMin + dto.salaryMax) / 2,
+      closingDate: null,
+      description: dto.description,
+      employmentType: _employmentTypeFromApi(dto.employmentType),
+      isOpen: dto.isOpen,
+    );
+  }
+
+  static String _employmentTypeFromApi(int value) {
+    const types = ['FullTime', 'PartTime', 'Contract', 'Internship'];
+    if (value < 0 || value >= types.length) return 'Unknown';
+    return types[value];
+  }
 
   /// True only if a JobSeeker can actually apply right now: the listing
   /// must be open, and if it has a closing date, that date must not have
