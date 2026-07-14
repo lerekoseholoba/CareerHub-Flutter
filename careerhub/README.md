@@ -291,3 +291,69 @@ At the product level, using the job's position in the *currently filtered* list 
 **Where does the test land, and does it match assertions?** With `initialLocation: '/jobs'` and no redirect logic anywhere in the router, GoRouter resolves straight to `HomeScreen` within the same build pass — confirmed directly by the widget test, which asserts `CircularProgressIndicator` is present immediately after `pumpWidget`, with no extra pump inserted beforehand for route resolution. So the test lands on the correct first screen with no timing gap to account for on the routing side; the only pump still required is the pre-existing one that advances past `jobsProvider`'s simulated 1.5s delay, unchanged from before routing was added.
 
 **Does the test need changes to see the jobs list?** No — the same `find.text(...)`/`find.byType(...)` calls for job cards, status badges, and filter chips still apply once the (already-resolved) route's data loads, since the underlying screen and its Riverpod providers are unchanged. What *did* need to change was adding new assertions for the widgets the shell introduces — confirming `NavigationBar` and its "Jobs"/"Profile" labels are present — and checking those don't collide with any existing `find.text(...)` call (they don't: the AppBar title is the whole string `'CareerHub Jobs'`, not the bare word `'Jobs'`, and `'Profile'` doesn't appear anywhere else in the tree).
+
+---
+
+# Assignment-2.1 — CareerHub: HTTP, Repositories & Code Generation
+
+## Part 1 — Written Decisions
+
+### Question 1 — Why a DTO, not `fromJson` on the Job model
+
+**Field mismatches — API response vs. Flutter `Job` model:**
+
+| API field name | `Job` model field | File that breaks if the API renames this tomorrow (no DTO) |
+|---|---|---|
+| `job_title` | `title` | `job_card.dart`, `job_detail_screen.dart`, `home_screen.dart` (AppBar/search), `job_providers.dart` (filter predicate) |
+| `company_name` | `company` | `job_card.dart`, `job_detail_screen.dart` |
+| `job_location` | `location` | `job_card.dart`, `job_detail_screen.dart`, `job_providers.dart` (`"Remote"` filter predicate) |
+| `salary_range` | `salary` | `job_card.dart` (`displaySalary` getter), `job_detail_screen.dart`, any future sort/filter-by-pay feature |
+| `application_deadline` | `closingDate` | `job_card.dart`, `job_detail_screen.dart` |
+| `job_description` | `description` | `job_detail_screen.dart` |
+| `job_type` | `employmentType` | `job_card.dart`, `job_providers.dart` (`"Full-time"` filter predicate) |
+| `is_active` | `isOpen` | `job_card.dart` (`JobStatusBadge`), `job_providers.dart` |
+
+**Why a DTO limits the blast radius.** With a `JobDto` sitting between the wire format and `Job`, the API's naming choices are only ever read in one place: `JobDto.fromJson`. If the API renames `job_title` to `title` tomorrow, exactly **one file** changes — `job_dto.dart` — because the DTO's job is to absorb whatever the API calls things and hand back a shape whose *names* are decided by me, not by the backend team. `Job` itself, and everything downstream of it (`JobCard`, `HomeScreen`, `JobDetailScreen`, `job_providers.dart`, every widget test), never reads a JSON key at all — they only ever read `Job.title`, which hasn't moved.
+
+Without a DTO — `fromJson` written directly on `Job`, meaning `Job`'s own field names *are* the wire format — the rename forces a choice: either leave `Job.title` mismatched from what the API now calls the field (which defeats the point of ever aligning names in the first place), or rename the Dart field to match, at which point **every file that reads `job.title`** has to change too, because the field itself no longer exists under its old name. That's `job_card.dart`, `job_detail_screen.dart`, `home_screen.dart`, `job_providers.dart`, and every test that constructs or asserts against a `Job`. The DTO turns an app-wide rename into a one-file, one-line diff; skipping it turns the same API change into a multi-file refactor, because the model was never actually insulated from the API — it just looked like it was until the API changed.
+
+**Should the DTO capture fields the `Job` model doesn't expose?** Yes. The API surface and the Week 1 UI decision about what to *show* are two separate concerns, and conflating them means the DTO's shape is only ever "whatever `Job` currently needs," not "what the API actually returns." Six months from now, when a feature like "views this listing has received" or "number of applicants" gets requested, the alternative — a DTO that silently dropped those fields — means re-opening the parsing layer from scratch: re-reading the raw API docs, re-checking exact key names and types, and re-verifying nothing else in that response shape has quietly changed in the interim. Capturing the full API response in the DTO now means that day's work is just "add a field to `Job` and read `dto.viewCount` in the mapper" — the parsing risk is paid once, at the boundary, rather than being re-paid every time a Week 1 decision about what to display gets revisited.
+
+---
+
+### Question 2 — Why the repository owns Dio, not the provider
+
+**Classes calling `ref.watch(jobsProvider)` or `ref.watch(filteredJobsProvider)`:** `HomeScreen` (via `filteredJobsProvider`, to build the list/grid) and `JobDetailScreen` (via `jobsProvider`, to look up a single job by the `:jobId` route parameter — since the URL carries an id, not a `Job` object, per the routing section's Question 3). Of these two callers, **zero** need to know whether the data came from an HTTP call, a local database, or a hardcoded list — both only ever consume `AsyncValue<List<Job>>` and never see a `Dio`, a `Response`, or a JSON map.
+
+**Switching HTTP clients.**
+
+| | Files that change |
+|---|---|
+| **With repository pattern** | `jobs_repository.dart` (the `Dio` instance and the request/parsing call) — 1 file. If the `Dio` instance itself is constructed in a separate `dio_client.dart` for reuse across repositories, that file changes too — 2 files at most. |
+| **Without repository (Dio used directly in `JobsNotifier`)** | `jobs_notifier.dart` changes (the fetch call itself), *and* the widget test's provider override has to change if it was mocking Dio-specific behavior rather than a clean repository interface, *and* any other notifier that happened to construct its own `Dio` instance inline (since there's no single shared place for it) — 2–3+ files, and the count grows with every additional notifier that talks to the network. |
+
+The repository-pattern list is shorter because it draws a hard line between "how do I get the data" (the repository's only job) and "what do I do with the data once I have it" (the notifier's only job) — swapping the *how* never touches the *what*. That distinction matters most on a team: two people can work on `jobs_notifier.dart` (state, filtering logic) and `jobs_repository.dart` (networking) in the same afternoon without ever touching the same file, so there's no merge conflict and no need to coordinate who's editing what. Without the repository, both concerns live in one file, so a networking change and a state-logic change from two different people collide in the same diff.
+
+---
+
+### Question 3 — What `@riverpod` generates, and why the red underline is expected
+
+**What `_$JobsNotifier` is.** It's a base class that doesn't exist yet at the moment the annotation is written — it's the class the `build_runner` code generator is going to produce inside `jobs_notifier.g.dart`, based on reading the `@riverpod` annotation and the shape of the hand-written `JobsNotifier` class beneath it. The red underline is the analyzer correctly reporting that `_$JobsNotifier` has no declaration anywhere in the project *yet* — the code is not broken, the generated file simply hasn't been generated yet. The underline disappears the moment `dart run build_runner build --delete-conflicting-outputs` is run (or, during active development, `dart run build_runner watch --delete-conflicting-outputs` runs it automatically on every save) — that command creates `jobs_notifier.g.dart`, `_$JobsNotifier` exists on disk, and the analyzer resolves it.
+
+**What the generator reads.** Opening `jobs_notifier.g.dart` after running the command shows the generated provider declaration, e.g. `AutoDisposeAsyncNotifierProvider<JobsNotifier, List<Job>>`. The second type parameter, `List<Job>`, is not typed anywhere by hand in the generated file — it's read directly from the **declared return type of `JobsNotifier.build()`** in the hand-written class (`Future<List<Job>> build() { ... }`). The generator strips the `Future`/`FutureOr` wrapper and uses the inner type as the notifier's state type; the class name `JobsNotifier` itself becomes the first type parameter.
+
+**A pre-codegen manual mistake.** Before code generation, a developer writing that provider declaration by hand could type the state type parameter as `AsyncValue<List<Job>>` instead of plain `List<Job>` — i.e., double-wrapping the type the notifier already wraps in `AsyncValue` internally. This compiles cleanly, because `AsyncValue<List<Job>>` is a perfectly valid generic type argument and nothing at compile time checks it against what `build()` actually returns. The bug only surfaces at runtime, the first time a consumer calls `.value` on the resulting `AsyncValue<AsyncValue<List<Job>>>` and gets back another `AsyncValue` instead of a `List<Job>`, throwing a cast error deep inside a widget that expected a list. The generator makes this mistake impossible because there is only ever **one** source of truth for the state type — `build()`'s own return type — and the generated declaration is mechanically derived from it, rather than being a second, independently hand-typed declaration that a person has to remember to keep in sync with the first.
+
+---
+
+### Question 4 — Why the test overrides the provider instead of mocking the network
+
+**The failure path with no API server available.** `Dio` attempts the request, gets no response (no server listening on that host/port in the test environment), and throws — typically a `DioException` wrapping a connection/socket error. That exception propagates up out of the repository call and out of `JobsNotifier.build()`, which is an `async` method. Riverpod's `AsyncNotifier` machinery wraps `build()` in its own try/catch internally, so the thrown exception is **caught by Riverpod itself**, not left as an unhandled exception crashing the test run — the provider's state becomes `AsyncValue.error(...)` rather than the app crashing outright. The widget tree then renders whatever branch the UI has wired up for the error case (an error message, or, if no error branch has been written yet, whatever the `data`/`loading` code falls through to by default). So the test does not fail on an unhandled exception — it fails on an **assertion**: `find.text('Senior Flutter Developer')` (or similar) returns `findsNothing`, because the actual rendered tree is the error state, not the data state the assertion expected.
+
+**What `overrideWith` does, in one sentence.** `overrideWith` replaces only `jobsNotifierProvider`'s own implementation — swapping the real network-backed `build()` for a fake one that returns canned data synchronously — while leaving every other provider and every widget that reads it (`HomeScreen`, `JobDetailScreen`, `filteredJobsProvider`) completely untouched; they keep calling `ref.watch(jobsProvider)` exactly as before and simply receive the override's data instead of a real HTTP response.
+
+**The widget test's single responsibility:** to verify that `HomeScreen` renders the correct widget tree for a given `AsyncValue<List<Job>>` state — loading spinner for loading, job cards for data, error message for error.
+
+Two things it is explicitly **not** responsible for testing:
+1. Whether `JobDto.fromJson` correctly maps the API's actual field names onto `Job` — that's a **unit test** on `JobDto`/the repository's parsing logic, run against sample JSON, with no widget tree involved at all.
+2. Whether the real CareerHub API actually returns the response shape the DTO expects, and whether the app behaves correctly against the live network — that's an **integration test** (or manual QA against a staging server), since a widget test's `ProviderScope` override deliberately never touches the real network.
