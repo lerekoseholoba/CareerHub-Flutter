@@ -3,6 +3,75 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:careerhub/main.dart';
+import 'package:careerhub/models/job.dart';
+import 'package:careerhub/providers/jobs_notifier.dart';
+
+/// Fake replacement for JobsNotifier used only in this test.
+///
+/// Note: `_$JobsNotifier` (the generated base class) is library-private
+/// to jobs_notifier.dart, so it can't be extended directly from this
+/// file. Extending the public `JobsNotifier` class instead — which
+/// itself extends `_$JobsNotifier` — achieves the same override target,
+/// since jobsNotifierProvider.overrideWith() just needs something
+/// assignable to JobsNotifier.
+///
+/// build() returns a hardcoded list after the same 1.5s delay the
+/// original hardcoded provider used, so the loading-state assertions
+/// (checking for CircularProgressIndicator before the pump advances)
+/// still hold. This hardcoded list is now the test's source of truth —
+/// every assertion below matches these four jobs, not anything from
+/// the real API or repository.
+class _FakeJobsNotifier extends JobsNotifier {
+  @override
+  Future<List<Job>> build() async {
+    await Future.delayed(const Duration(milliseconds: 1500));
+    return [
+      Job(
+        id: '1',
+        title: 'Senior Flutter Developer',
+        company: 'TechCorp',
+        location: 'Cape Town',
+        salary: 45000,
+        closingDate: null,
+        description: 'Build and maintain our Flutter apps.',
+        employmentType: 'FullTime',
+        isOpen: true,
+      ),
+      Job(
+        id: '2',
+        title: 'Junior Data Analyst',
+        company: 'DataCo',
+        location: 'Johannesburg',
+        salary: 22000,
+        closingDate: null,
+        description: 'Analyze data trends for clients.',
+        employmentType: 'Contract',
+        isOpen: true,
+      ),
+      Job.closed(
+        id: '3',
+        title: 'Marketing Coordinator',
+        company: 'BrandCo',
+        location: 'Durban',
+        salary: 18000,
+        closingDate: null,
+        description: 'Coordinate marketing campaigns.',
+        employmentType: 'FullTime',
+      ),
+      Job(
+        id: '4',
+        title: 'Backend Engineer',
+        company: 'RemoteCo',
+        location: 'Remote',
+        salary: 50000,
+        closingDate: null,
+        description: 'Develop backend services.',
+        employmentType: 'FullTime',
+        isOpen: true,
+      ),
+    ];
+  }
+}
 
 void main() {
   testWidgets(
@@ -13,8 +82,17 @@ void main() {
       // runApp() call, which this test never runs. So the test has to
       // recreate that same wrapping itself, or every ref.watch/ref.read
       // call in HomeScreen and its chips throws "No ProviderScope found".
+      //
+      // jobsNotifierProvider is overridden here with the fake notifier
+      // above, since the real one now calls a live API that doesn't
+      // exist in the test environment.
       await tester.pumpWidget(
-        const ProviderScope(child: CareerHubApp()),
+        ProviderScope(
+          overrides: [
+            jobsProvider.overrideWith(() => _FakeJobsNotifier()),
+          ],
+          child: const CareerHubApp(),
+        ),
       );
 
       // --- Loading phase ---
@@ -87,7 +165,12 @@ void main() {
     'tapping a filter chip narrows the visible job list',
     (WidgetTester tester) async {
       await tester.pumpWidget(
-        const ProviderScope(child: CareerHubApp()),
+        ProviderScope(
+          overrides: [
+            jobsProvider.overrideWith(() => _FakeJobsNotifier()),
+          ],
+          child: const CareerHubApp(),
+        ),
       );
       await tester.pump(const Duration(seconds: 2));
       await tester.pump();
