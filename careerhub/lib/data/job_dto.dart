@@ -11,7 +11,7 @@ class JobDto {
   final String company;
   final String location;
   final DateTime postedAt;
-  final int employmentType;
+  final String employmentType;
   final double salaryMin;
   final double salaryMax;
   final bool isOpen;
@@ -35,7 +35,8 @@ class JobDto {
   /// Reads directly from the JSON map returned by JobResponse. Field
   /// names match the API's camelCase JSON output (ASP.NET Core's default
   /// System.Text.Json naming policy). `employmentType` arrives as the
-  /// JobType enum's raw int index, not a string.
+  /// JobType enum's string name (e.g. "FullTime"), not a numeric index —
+  /// the API serializes enums via JsonStringEnumConverter.
   factory JobDto.fromJson(Map<String, dynamic> json) {
     return JobDto(
       id: json['id'] as String,
@@ -45,7 +46,7 @@ class JobDto {
       company: json['company'] as String,
       location: json['location'] as String,
       postedAt: DateTime.parse(json['postedAt'] as String),
-      employmentType: json['employmentType'] as int,
+      employmentType: json['employmentType'] as String,
       salaryMin: (json['salaryMin'] as num).toDouble(),
       salaryMax: (json['salaryMax'] as num).toDouble(),
       isOpen: json['isOpen'] as bool,

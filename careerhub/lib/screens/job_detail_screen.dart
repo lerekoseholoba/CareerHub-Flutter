@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/job_providers.dart';
+import '../providers/jobs_notifier.dart';
 
 /// Full detail screen for a single job, reached via /jobs/:jobId.
 ///
@@ -25,12 +25,8 @@ class JobDetailScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Job Details')),
       body: jobsAsync.when(
-        // Loading state — same honest "work in progress" signal as the
-        // jobs list, rather than a blank screen.
         loading: () => const Center(child: CircularProgressIndicator()),
 
-        // Error state — tell the user plainly and give them a way out,
-        // consistent with how HomeScreen handles jobsProvider errors.
         error: (error, stackTrace) => Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -51,9 +47,6 @@ class JobDetailScreen extends ConsumerWidget {
           ),
         ),
 
-        // Data state — the id might still not match anything (bad URL,
-        // stale link, job removed from the data set), so that has to be
-        // checked explicitly rather than assuming firstWhere succeeds.
         data: (jobs) {
           final job = jobs.where((j) => j.id == jobId).firstOrNull;
 

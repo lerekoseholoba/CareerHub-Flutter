@@ -51,31 +51,38 @@ class HomeScreen extends ConsumerWidget {
 
               // Error — tell the user plainly rather than leaving them
               // staring at a blank screen, and give them a way out.
-              error: (error, stackTrace) => Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.error_outline,
-                      size: 48,
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                    const SizedBox(height: 12),
-                    const Text('Could not load jobs.'),
-                    const SizedBox(height: 12),
-                    ElevatedButton(
-                      // ref.invalidate here, not ref.watch — this is a
-                      // one-time action triggered by a tap, exactly like
-                      // the filter chip's onSelected. Invalidating
-                      // jobsProvider throws away its current (errored)
-                      // value and re-runs it from scratch, which
-                      // filteredJobsProvider then automatically reflects.
-                      onPressed: () => ref.invalidate(jobsProvider),
-                      child: const Text('Retry'),
-                    ),
-                  ],
-                ),
-              ),
+              // Also logged via debugPrint so the real cause (network
+              // failure, JSON parse error, etc.) shows up in the console
+              // instead of only the generic UI message.
+              error: (error, stackTrace) {
+                debugPrint('Jobs failed to load: $error');
+                debugPrintStack(stackTrace: stackTrace);
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.error_outline,
+                        size: 48,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Could not load jobs.'),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        // ref.invalidate here, not ref.watch — this is a
+                        // one-time action triggered by a tap, exactly like
+                        // the filter chip's onSelected. Invalidating
+                        // jobsProvider throws away its current (errored)
+                        // value and re-runs it from scratch, which
+                        // filteredJobsProvider then automatically reflects.
+                        onPressed: () => ref.invalidate(jobsProvider),
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                );
+              },
 
               // Data — the fourth condition (empty result set) is
               // checked here before rendering the list. See README,

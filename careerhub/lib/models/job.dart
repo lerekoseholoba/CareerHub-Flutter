@@ -57,9 +57,9 @@ class Job {
 
   /// Translation layer between CareerHub API's JobDto and this model:
   /// - `id` is a Guid on the API, so it's a String here rather than an int
-  /// - `employmentType` arrives as the JobType enum's int index
-  ///   (0=FullTime, 1=PartTime, 2=Contract, 3=Internship) and is mapped
-  ///   to its display string here
+  /// - `employmentType` arrives as the JobType enum's string name (e.g.
+  ///   "FullTime") and is validated against the known set here; anything
+  ///   unrecognized becomes "Unknown" rather than propagating a bad value
   /// - `salaryMin`/`salaryMax` are averaged into this model's single
   ///   nullable `salary`
   /// - the API never returns a closing date on JobResponse, so
@@ -73,15 +73,20 @@ class Job {
       salary: (dto.salaryMin + dto.salaryMax) / 2,
       closingDate: null,
       description: dto.description,
-      employmentType: _employmentTypeFromApi(dto.employmentType),
+      employmentType: _validateEmploymentType(dto.employmentType),
       isOpen: dto.isOpen,
     );
   }
 
-  static String _employmentTypeFromApi(int value) {
-    const types = ['FullTime', 'PartTime', 'Contract', 'Internship'];
-    if (value < 0 || value >= types.length) return 'Unknown';
-    return types[value];
+  static const _validEmploymentTypes = {
+    'FullTime',
+    'PartTime',
+    'Contract',
+    'Internship',
+  };
+
+  static String _validateEmploymentType(String value) {
+    return _validEmploymentTypes.contains(value) ? value : 'Unknown';
   }
 
   /// True only if a JobSeeker can actually apply right now: the listing
