@@ -9,9 +9,7 @@ part 'job.freezed.dart';
 /// Nullability on each field reflects a deliberate domain decision — see
 /// README.md Question 1 for the justification behind each choice.
 @freezed
-class Job with _$Job {
-  const Job._();
-
+abstract class Job with _$Job {
   const factory Job({
     required String id,
     required String title,
@@ -109,7 +107,13 @@ class Job with _$Job {
   static String _validateEmploymentType(String value) {
     return _validEmploymentTypes.contains(value) ? value : 'Unknown';
   }
+}
 
+/// Extra behavior for [Job], kept as an extension (rather than methods
+/// inside the @freezed class) to avoid a code-generation bug with the
+/// current freezed prerelease when a private constructor is combined
+/// with custom instance methods.
+extension JobX on Job {
   /// True only if a JobSeeker can actually apply right now: the listing
   /// must be open, and if it has a closing date, that date must not have
   /// passed yet. This logic belongs on the model, not the widget.
@@ -128,8 +132,10 @@ class Job with _$Job {
     return 'R${salary!.toStringAsFixed(0)} per month';
   }
 
-  @override
-  String toString() {
+  /// Human-readable debug summary of this job. Named `debugString` rather
+  /// than overriding `toString` because extensions cannot override methods
+  /// inherited from Object.
+  String debugString() {
     final closing = closingDate == null
         ? 'none'
         : '${closingDate!.year}-${closingDate!.month.toString().padLeft(2, '0')}-${closingDate!.day.toString().padLeft(2, '0')}';

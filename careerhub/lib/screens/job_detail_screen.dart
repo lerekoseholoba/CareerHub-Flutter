@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/job.dart';
 import '../providers/jobs_notifier.dart';
 
 /// Full detail screen for a single job, reached via /jobs/:jobId.

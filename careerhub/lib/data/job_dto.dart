@@ -4,7 +4,7 @@ part 'job_dto.freezed.dart';
 part 'job_dto.g.dart';
 
 @freezed
-class JobDto with _$JobDto {
+abstract class JobDto with _$JobDto {
   const factory JobDto({
     required String id,
     required String companyId,
