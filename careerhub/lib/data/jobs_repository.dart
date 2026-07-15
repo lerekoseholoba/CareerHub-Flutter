@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'api_result.dart';
 import 'job_dto.dart';
 import '../models/job.dart';
 
@@ -42,14 +43,47 @@ class JobsRepository {
 
   JobsRepository(this._dio);
 
-  Future<List<Job>> getJobs() async {
-    final response = await _dio.get('/api/v1/jobs');
+  Future<ApiResult<List<Job>>> getJobs() async {
+    try {
+      final response = await _dio.get('/api/v1/jobs');
 
-    final data = response.data['data'] as List<dynamic>;
+      final data = response.data['data'] as List<dynamic>;
 
-    return data
-        .map((json) => JobDto.fromJson(json as Map<String, dynamic>))
-        .map(Job.fromDto)
-        .toList();
+      final jobs = data
+          .map((json) => JobDto.fromJson(json as Map<String, dynamic>))
+          .map(Job.fromDto)
+          .toList();
+
+      return Success(jobs);
+    } on DioException catch (e) {
+      return Failure(
+        _messageForDioException(e),
+        statusCode: e.response?.statusCode,
+      );
+    } catch (e) {
+      return Failure('Something went wrong while loading jobs: $e');
+    }
+  }
+
+  /// Converts a [DioException] into a human-readable message, based on
+  /// the kind of failure that occurred (timeout, bad response, no
+  /// connection, etc.), rather than surfacing Dio's raw exception text.
+  String _messageForDioException(DioException e) {
+    return switch (e.type) {
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout =>
+        'The connection to the server timed out. Please try again.',
+      DioExceptionType.badResponse =>
+        'The server returned an error (status ${e.response?.statusCode}).',
+      DioExceptionType.cancel => 'The request was cancelled.',
+      DioExceptionType.connectionError =>
+        'Could not connect to the server. Check your internet connection.',
+      DioExceptionType.badCertificate =>
+        'There was a problem with the server\'s security certificate.',
+      DioExceptionType.unknown =>
+        'An unexpected network error occurred: ${e.message}',
+      _ => 'An unexpected error occurred while contacting the server.',
+    };
   }
 }

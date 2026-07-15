@@ -1,5 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../data/api_result.dart';
 import '../data/jobs_repository.dart';
 import '../models/job.dart';
 
@@ -10,7 +11,12 @@ class JobsNotifier extends _$JobsNotifier {
   @override
   Future<List<Job>> build() async {
     final repository = ref.read(jobsRepositoryProvider);
-    return repository.getJobs();
+    final result = await repository.getJobs();
+
+    return switch (result) {
+      Success(data: final data) => data,
+      Failure(message: final message) => throw Exception(message),
+    };
   }
 
   /// Invalidates this provider and waits for the resulting rebuild to
