@@ -26,21 +26,19 @@ final selectedFilterProvider = StateProvider<String>((ref) => 'All');
 /// AsyncValue.whenData lets the loading/error states from jobsProvider
 /// pass through untouched, so the filter only ever runs against real
 /// data.
+/// Switch expressions Part 2
 final filteredJobsProvider = Provider<AsyncValue<List<Job>>>((ref) {
   final jobsAsync = ref.watch(jobsProvider);
   final filter = ref.watch(selectedFilterProvider);
 
   return jobsAsync.whenData((jobs) {
-    switch (filter) {
-      case 'All':
-        return jobs;
-      case 'Remote':
-        // Filters against the real `location` field on Job — a job is
-        // "Remote" when Job.remote() set location to exactly "Remote".
-        return jobs.where((job) => job.location == 'Remote').toList();
-      default:
-        // Filters against the real `employmentType` field on Job.
-        return jobs.where((job) => job.employmentType == filter).toList();
-    }
+    return switch (filter) {
+      'All' => jobs,
+      // Filters against the real `location` field on Job — a job is
+      // "Remote" when Job.remote() set location to exactly "Remote".
+      'Remote' => jobs.where((job) => job.location == 'Remote').toList(),
+      // Filters against the real `employmentType` field on Job.
+      _ => jobs.where((job) => job.employmentType == filter).toList(),
+    };
   });
 });
