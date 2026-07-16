@@ -3,6 +3,11 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'job_application_dto.freezed.dart';
 part 'job_application_dto.g.dart';
 
+/// Mirrors the exact JSON returned by:
+/// GET /api/v1/applications/mine
+///
+/// This class belongs to the data layer and represents the API response.
+/// Conversion into the domain model happens in JobApplication.fromDto().
 @freezed
 abstract class JobApplicationDto with _$JobApplicationDto {
   const factory JobApplicationDto({
@@ -14,6 +19,8 @@ abstract class JobApplicationDto with _$JobApplicationDto {
     required DateTime submittedAt,
   }) = _JobApplicationDto;
 
-  factory JobApplicationDto.fromJson(Map<String, dynamic> json) =>
+  factory JobApplicationDto.fromJson(
+    Map<String, dynamic> json,
+  ) =>
       _$JobApplicationDtoFromJson(json);
 }

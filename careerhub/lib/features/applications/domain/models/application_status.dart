@@ -6,14 +6,26 @@ enum ApplicationStatus {
   rejected,
   withdrawn;
 
-  String get displayLabel {
+  String get label {
     return switch (this) {
-      ApplicationStatus.submitted => 'Submitted',
-      ApplicationStatus.underReview => 'Under Review',
-      ApplicationStatus.shortlisted => 'Shortlisted',
-      ApplicationStatus.offered => 'Offered',
-      ApplicationStatus.rejected => 'Rejected',
-      ApplicationStatus.withdrawn => 'Withdrawn',
+      submitted => 'Submitted',
+      underReview => 'Under Review',
+      shortlisted => 'Shortlisted',
+      offered => 'Offered',
+      rejected => 'Rejected',
+      withdrawn => 'Withdrawn',
+    };
+  }
+
+  static ApplicationStatus fromApiValue(String value) {
+    return switch (value) {
+      'Submitted' => submitted,
+      'UnderReview' => underReview,
+      'Shortlisted' => shortlisted,
+      'Offered' => offered,
+      'Rejected' => rejected,
+      'Withdrawn' => withdrawn,
+      _ => submitted,
     };
   }
 }

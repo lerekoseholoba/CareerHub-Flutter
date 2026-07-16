@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../domain/models/job_application.dart';
 import 'app_database.dart';
 
 part 'application_dao.g.dart';
@@ -7,26 +8,45 @@ part 'application_dao.g.dart';
 @DriftAccessor(tables: [CachedApplications])
 class ApplicationDao extends DatabaseAccessor<AppDatabase>
     with _$ApplicationDaoMixin {
+
   ApplicationDao(super.db);
 
-  /// Returns every cached application.
-  Future<List<CachedApplication>> getAllApplications() {
-    return select(cachedApplications).get();
+
+  /// Reads cached applications without any network call.
+  Future<List<JobApplication>> getAllApplications() async {
+    final rows = await select(cachedApplications).get();
+
+    return rows
+        .map(JobApplication.fromCache)
+        .toList();
   }
 
-  /// Replaces the cache with a fresh list from the API.
+
+  /// Replaces existing cache atomically.
   Future<void> cacheApplications(
-    List<CachedApplicationsCompanion> applications,
+    List<JobApplication> applications,
   ) async {
+
     await transaction(() async {
+
       await delete(cachedApplications).go();
+
       await batch((batch) {
-        batch.insertAll(cachedApplications, applications);
+
+        batch.insertAll(
+          cachedApplications,
+          applications
+              .map((application) => application.toCache())
+              .toList(),
+        );
+
       });
+
     });
   }
 
-  /// Clears every cached application.
+
+  /// Removes all cached applications.
   Future<void> clearCache() {
     return delete(cachedApplications).go();
   }

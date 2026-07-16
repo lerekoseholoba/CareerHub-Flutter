@@ -14,7 +14,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$JobApplication {
 
- String get applicantId; String get jobListingId; String get applicantName; String get jobTitle; DateTime get submittedAt; ApplicationStatus get status;
+ String get id; String get applicantId; String get jobListingId; String get applicantName; String get jobTitle; DateTime get submittedAt; ApplicationStatus get status;
 /// Create a copy of JobApplication
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -25,16 +25,16 @@ $JobApplicationCopyWith<JobApplication> get copyWith => _$JobApplicationCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is JobApplication&&(identical(other.applicantId, applicantId) || other.applicantId == applicantId)&&(identical(other.jobListingId, jobListingId) || other.jobListingId == jobListingId)&&(identical(other.applicantName, applicantName) || other.applicantName == applicantName)&&(identical(other.jobTitle, jobTitle) || other.jobTitle == jobTitle)&&(identical(other.submittedAt, submittedAt) || other.submittedAt == submittedAt)&&(identical(other.status, status) || other.status == status));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is JobApplication&&(identical(other.id, id) || other.id == id)&&(identical(other.applicantId, applicantId) || other.applicantId == applicantId)&&(identical(other.jobListingId, jobListingId) || other.jobListingId == jobListingId)&&(identical(other.applicantName, applicantName) || other.applicantName == applicantName)&&(identical(other.jobTitle, jobTitle) || other.jobTitle == jobTitle)&&(identical(other.submittedAt, submittedAt) || other.submittedAt == submittedAt)&&(identical(other.status, status) || other.status == status));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,applicantId,jobListingId,applicantName,jobTitle,submittedAt,status);
+int get hashCode => Object.hash(runtimeType,id,applicantId,jobListingId,applicantName,jobTitle,submittedAt,status);
 
 @override
 String toString() {
-  return 'JobApplication(applicantId: $applicantId, jobListingId: $jobListingId, applicantName: $applicantName, jobTitle: $jobTitle, submittedAt: $submittedAt, status: $status)';
+  return 'JobApplication(id: $id, applicantId: $applicantId, jobListingId: $jobListingId, applicantName: $applicantName, jobTitle: $jobTitle, submittedAt: $submittedAt, status: $status)';
 }
 
 
@@ -45,7 +45,7 @@ abstract mixin class $JobApplicationCopyWith<$Res>  {
   factory $JobApplicationCopyWith(JobApplication value, $Res Function(JobApplication) _then) = _$JobApplicationCopyWithImpl;
 @useResult
 $Res call({
- String applicantId, String jobListingId, String applicantName, String jobTitle, DateTime submittedAt, ApplicationStatus status
+ String id, String applicantId, String jobListingId, String applicantName, String jobTitle, DateTime submittedAt, ApplicationStatus status
 });
 
 
@@ -62,9 +62,10 @@ class _$JobApplicationCopyWithImpl<$Res>
 
 /// Create a copy of JobApplication
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? applicantId = null,Object? jobListingId = null,Object? applicantName = null,Object? jobTitle = null,Object? submittedAt = null,Object? status = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? applicantId = null,Object? jobListingId = null,Object? applicantName = null,Object? jobTitle = null,Object? submittedAt = null,Object? status = null,}) {
   return _then(_self.copyWith(
-applicantId: null == applicantId ? _self.applicantId : applicantId // ignore: cast_nullable_to_non_nullable
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,applicantId: null == applicantId ? _self.applicantId : applicantId // ignore: cast_nullable_to_non_nullable
 as String,jobListingId: null == jobListingId ? _self.jobListingId : jobListingId // ignore: cast_nullable_to_non_nullable
 as String,applicantName: null == applicantName ? _self.applicantName : applicantName // ignore: cast_nullable_to_non_nullable
 as String,jobTitle: null == jobTitle ? _self.jobTitle : jobTitle // ignore: cast_nullable_to_non_nullable
@@ -155,10 +156,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String applicantId,  String jobListingId,  String applicantName,  String jobTitle,  DateTime submittedAt,  ApplicationStatus status)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String applicantId,  String jobListingId,  String applicantName,  String jobTitle,  DateTime submittedAt,  ApplicationStatus status)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _JobApplication() when $default != null:
-return $default(_that.applicantId,_that.jobListingId,_that.applicantName,_that.jobTitle,_that.submittedAt,_that.status);case _:
+return $default(_that.id,_that.applicantId,_that.jobListingId,_that.applicantName,_that.jobTitle,_that.submittedAt,_that.status);case _:
   return orElse();
 
 }
@@ -176,10 +177,10 @@ return $default(_that.applicantId,_that.jobListingId,_that.applicantName,_that.j
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String applicantId,  String jobListingId,  String applicantName,  String jobTitle,  DateTime submittedAt,  ApplicationStatus status)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String applicantId,  String jobListingId,  String applicantName,  String jobTitle,  DateTime submittedAt,  ApplicationStatus status)  $default,) {final _that = this;
 switch (_that) {
 case _JobApplication():
-return $default(_that.applicantId,_that.jobListingId,_that.applicantName,_that.jobTitle,_that.submittedAt,_that.status);case _:
+return $default(_that.id,_that.applicantId,_that.jobListingId,_that.applicantName,_that.jobTitle,_that.submittedAt,_that.status);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -196,10 +197,10 @@ return $default(_that.applicantId,_that.jobListingId,_that.applicantName,_that.j
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String applicantId,  String jobListingId,  String applicantName,  String jobTitle,  DateTime submittedAt,  ApplicationStatus status)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String applicantId,  String jobListingId,  String applicantName,  String jobTitle,  DateTime submittedAt,  ApplicationStatus status)?  $default,) {final _that = this;
 switch (_that) {
 case _JobApplication() when $default != null:
-return $default(_that.applicantId,_that.jobListingId,_that.applicantName,_that.jobTitle,_that.submittedAt,_that.status);case _:
+return $default(_that.id,_that.applicantId,_that.jobListingId,_that.applicantName,_that.jobTitle,_that.submittedAt,_that.status);case _:
   return null;
 
 }
@@ -211,9 +212,10 @@ return $default(_that.applicantId,_that.jobListingId,_that.applicantName,_that.j
 
 
 class _JobApplication implements JobApplication {
-  const _JobApplication({required this.applicantId, required this.jobListingId, required this.applicantName, required this.jobTitle, required this.submittedAt, required this.status});
+  const _JobApplication({required this.id, required this.applicantId, required this.jobListingId, required this.applicantName, required this.jobTitle, required this.submittedAt, required this.status});
   
 
+@override final  String id;
 @override final  String applicantId;
 @override final  String jobListingId;
 @override final  String applicantName;
@@ -231,16 +233,16 @@ _$JobApplicationCopyWith<_JobApplication> get copyWith => __$JobApplicationCopyW
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _JobApplication&&(identical(other.applicantId, applicantId) || other.applicantId == applicantId)&&(identical(other.jobListingId, jobListingId) || other.jobListingId == jobListingId)&&(identical(other.applicantName, applicantName) || other.applicantName == applicantName)&&(identical(other.jobTitle, jobTitle) || other.jobTitle == jobTitle)&&(identical(other.submittedAt, submittedAt) || other.submittedAt == submittedAt)&&(identical(other.status, status) || other.status == status));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _JobApplication&&(identical(other.id, id) || other.id == id)&&(identical(other.applicantId, applicantId) || other.applicantId == applicantId)&&(identical(other.jobListingId, jobListingId) || other.jobListingId == jobListingId)&&(identical(other.applicantName, applicantName) || other.applicantName == applicantName)&&(identical(other.jobTitle, jobTitle) || other.jobTitle == jobTitle)&&(identical(other.submittedAt, submittedAt) || other.submittedAt == submittedAt)&&(identical(other.status, status) || other.status == status));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,applicantId,jobListingId,applicantName,jobTitle,submittedAt,status);
+int get hashCode => Object.hash(runtimeType,id,applicantId,jobListingId,applicantName,jobTitle,submittedAt,status);
 
 @override
 String toString() {
-  return 'JobApplication(applicantId: $applicantId, jobListingId: $jobListingId, applicantName: $applicantName, jobTitle: $jobTitle, submittedAt: $submittedAt, status: $status)';
+  return 'JobApplication(id: $id, applicantId: $applicantId, jobListingId: $jobListingId, applicantName: $applicantName, jobTitle: $jobTitle, submittedAt: $submittedAt, status: $status)';
 }
 
 
@@ -251,7 +253,7 @@ abstract mixin class _$JobApplicationCopyWith<$Res> implements $JobApplicationCo
   factory _$JobApplicationCopyWith(_JobApplication value, $Res Function(_JobApplication) _then) = __$JobApplicationCopyWithImpl;
 @override @useResult
 $Res call({
- String applicantId, String jobListingId, String applicantName, String jobTitle, DateTime submittedAt, ApplicationStatus status
+ String id, String applicantId, String jobListingId, String applicantName, String jobTitle, DateTime submittedAt, ApplicationStatus status
 });
 
 
@@ -268,9 +270,10 @@ class __$JobApplicationCopyWithImpl<$Res>
 
 /// Create a copy of JobApplication
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? applicantId = null,Object? jobListingId = null,Object? applicantName = null,Object? jobTitle = null,Object? submittedAt = null,Object? status = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? applicantId = null,Object? jobListingId = null,Object? applicantName = null,Object? jobTitle = null,Object? submittedAt = null,Object? status = null,}) {
   return _then(_JobApplication(
-applicantId: null == applicantId ? _self.applicantId : applicantId // ignore: cast_nullable_to_non_nullable
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,applicantId: null == applicantId ? _self.applicantId : applicantId // ignore: cast_nullable_to_non_nullable
 as String,jobListingId: null == jobListingId ? _self.jobListingId : jobListingId // ignore: cast_nullable_to_non_nullable
 as String,applicantName: null == applicantName ? _self.applicantName : applicantName // ignore: cast_nullable_to_non_nullable
 as String,jobTitle: null == jobTitle ? _self.jobTitle : jobTitle // ignore: cast_nullable_to_non_nullable
