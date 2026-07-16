@@ -1,15 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'features/applications/data/local/app_database.dart';
+import 'providers/app_providers.dart';
 import 'router/app_router.dart';
 
-void main() {
+Future<void> main() async {
+  // Required before using platform plugins such as
+  // SharedPreferences and Drift.
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize local persistence.
+  final sharedPreferences = await SharedPreferences.getInstance();
+  final database = AppDatabase();
+
   runApp(
-    // ProviderScope must sit above everything that calls ref.watch or
-    // ref.read — including HomeScreen (via the router) and JobDetailScreen,
-    // both ConsumerWidgets. Without it, any provider read throws immediately.
-    const ProviderScope(
-      child: CareerHubApp(),
+    ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        sharedPreferencesProvider.overrideWithValue(sharedPreferences),
+      ],
+      child: const CareerHubApp(),
     ),
   );
 }
@@ -22,7 +34,9 @@ class CareerHubApp extends StatelessWidget {
     return MaterialApp.router(
       title: 'CareerHub Jobs',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.teal,
+        ),
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
