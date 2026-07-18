@@ -8,10 +8,11 @@
 // unique per row in this list.
 //
 // company is nullable and NOT sourced from the DTO: ApplicationResponse
-// has no company field at all. It's resolved via a client-side join
-// against the existing Jobs Isar cache (see JobsRepository), done in
-// the applications repository layer, not here — this model just accepts
-// an already-resolved value so it stays free of any Isar/Dio import.
+// has no company field at all. It's meant to be resolved via a
+// client-side join against a Jobs cache, but no Jobs cache exists yet,
+// so this stays null for now — a known, deliberate gap, not an oversight.
+// This model just accepts an already-resolved value so it stays free of
+// any persistence-layer import (Drift, Isar, etc.) or Dio.
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'application_status.dart';
 import '../data/application_dto.dart';
@@ -36,11 +37,15 @@ abstract class Application with _$Application {
       jobTitle: dto.jobTitle,
       company: company,
       dateApplied: DateTime.parse(dto.submittedAt),
-      status: _statusFromApi(dto.status),
+      status: statusFromApi(dto.status),
     );
   }
 
-  static ApplicationStatus _statusFromApi(String raw) => switch (raw) {
+  // Public — both application_isar.dart (if still present) and
+  // app_database.dart's ApplicationEntryMapper call this, keeping
+  // status parsing in one place instead of duplicating the mapping
+  // per storage backend.
+  static ApplicationStatus statusFromApi(String raw) => switch (raw) {
         'Submitted' => ApplicationStatus.submitted,
         'UnderReview' => ApplicationStatus.underReview,
         'Shortlisted' => ApplicationStatus.shortlisted,
