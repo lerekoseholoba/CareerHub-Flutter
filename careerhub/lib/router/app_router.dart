@@ -1,13 +1,17 @@
+// lib/router/app_router.dart
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../screens/home_screen.dart';
 import '../screens/job_detail_screen.dart';
 import '../screens/profile_screen.dart';
+import '../features/job_applications/screens/applications_screen.dart'; // Part 6 — placeholder path, adjust once that screen exists
 import '../widgets/scaffold_with_nav_bar.dart';
-// this file tells us tells us how to navigate between the different screens in the app. It defines the routes and how they are structured, including the navigation bar and the different branches for jobs and profile.
+
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<NavigatorState> _jobsBranchNavigatorKey =
+    GlobalKey<NavigatorState>();
+final GlobalKey<NavigatorState> _applicationsBranchNavigatorKey =
     GlobalKey<NavigatorState>();
 final GlobalKey<NavigatorState> _profileBranchNavigatorKey =
     GlobalKey<NavigatorState>();
@@ -21,7 +25,7 @@ final GoRouter appRouter = GoRouter(
         return ScaffoldWithNavBar(navigationShell: navigationShell);
       },
       branches: [
-        // Branch 0 — Jobs tab.
+        // Branch 0 — Jobs tab. Unchanged.
         StatefulShellBranch(
           navigatorKey: _jobsBranchNavigatorKey,
           routes: [
@@ -30,9 +34,6 @@ final GoRouter appRouter = GoRouter(
               builder: (context, state) => const HomeScreen(),
               routes: [
                 GoRoute(
-                  // Nested under /jobs, inside the jobs branch's own
-                  // navigator — per this checkpoint's spec, NOT pinned
-                  // to the root navigator.
                   path: ':jobId',
                   builder: (context, state) {
                     final id = state.pathParameters['jobId']!;
@@ -43,7 +44,19 @@ final GoRouter appRouter = GoRouter(
             ),
           ],
         ),
-        // Branch 1 — Profile tab.
+        // Branch 1 — Applications tab (new). Its own navigator key, per
+        // 5.2's requirement that switching tabs must not lose the state
+        // of other tabs — each branch keeps an independent nav stack.
+        StatefulShellBranch(
+          navigatorKey: _applicationsBranchNavigatorKey,
+          routes: [
+            GoRoute(
+              path: '/applications',
+              builder: (context, state) => const ApplicationsScreen(),
+            ),
+          ],
+        ),
+        // Branch 2 — Profile tab. Unchanged except index shift.
         StatefulShellBranch(
           navigatorKey: _profileBranchNavigatorKey,
           routes: [
