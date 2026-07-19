@@ -23,6 +23,21 @@ Dio dio(Ref ref) {
     ),
   );
 
+  // TEMPORARY — manual test token, no login flow exists yet. Expires
+  // ~1hr after generation (see /api/v1/auth/login response). Remove
+  // before any real submission; replace with a proper auth interceptor
+  // once a login flow is built.
+  const testToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3YzM1ZmZmNy05ZTY3LTRmM2UtYjMyNy1jNTI4YmFhNGJlY2EiLCJuYW1laWQiOiI3YzM1ZmZmNy05ZTY3LTRmM2UtYjMyNy1jNTI4YmFhNGJlY2EiLCJyb2xlIjpbIkFwcGxpY2FudCIsIkFwcGxpY2FudCJdLCJuYmYiOjE3ODQ0NjY3NDksImV4cCI6MTc4NDQ3MDM0OSwiaWF0IjoxNzg0NDY2NzQ5fQ.0VnHlZ8tzh5yRvpUnh2SGD6d4ftqQMYsK83V6HH2ZuY';
+
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (options, handler) {
+        options.headers['Authorization'] = 'Bearer $testToken';
+        handler.next(options);
+      },
+    ),
+  );
+
   dio.interceptors.add(
     LogInterceptor(requestBody: true, responseBody: true),
   );
