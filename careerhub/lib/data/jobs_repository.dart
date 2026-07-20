@@ -3,7 +3,7 @@ import 'package:isar_community/isar.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'api_result.dart';
-import 'isar_provider.dart';
+import '../core/isar_provider.dart';
 import 'job_cache.dart';
 import 'job_dto.dart';
 import '../models/job.dart';

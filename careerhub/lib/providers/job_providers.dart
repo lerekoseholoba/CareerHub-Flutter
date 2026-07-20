@@ -6,7 +6,7 @@ export 'jobs_notifier.dart';
 import 'jobs_notifier.dart';
 
 /// The filtered job list, derived from [jobsProvider] and
-/// [filterNotifierProvider].
+/// [filterProvider].
 ///
 /// Plain Provider is the right tool here: this holds no state of its
 /// own and is never written to directly — it's a pure function of its
@@ -21,7 +21,7 @@ import 'jobs_notifier.dart';
 /// data.
 final filteredJobsProvider = Provider<AsyncValue<List<Job>>>((ref) {
   final jobsAsync = ref.watch(jobsProvider);
-  final filter = ref.watch(filterNotifierProvider);
+  final filter = ref.watch(filterProvider);
 
   return jobsAsync.whenData((jobs) {
     return switch (filter) {

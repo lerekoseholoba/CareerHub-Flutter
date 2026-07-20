@@ -1,6 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import 'prefs_provider.dart'; // exposes `prefsProvider`
+import '../core/prefs_provider.dart'; // exposes `prefsProvider` // exposes `prefsProvider`
 
 part 'filter_notifier.g.dart';
 
