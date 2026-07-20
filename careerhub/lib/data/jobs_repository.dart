@@ -1,7 +1,10 @@
 import 'package:dio/dio.dart';
+import 'package:isar_community/isar.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'api_result.dart';
+import 'isar_provider.dart';
+import 'job_cache.dart';
 import 'job_dto.dart';
 import '../models/job.dart';
 
@@ -11,9 +14,6 @@ part 'jobs_repository.g.dart';
 Dio dio(Ref ref) {
   final dio = Dio(
     BaseOptions(
-      // 10.0.2.2 is the Android emulator's alias for the host machine's
-      // localhost. Override at build/run time, e.g.:
-      // flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5000
       baseUrl: const String.fromEnvironment(
         'API_BASE_URL',
         defaultValue: 'http://10.0.2.2:5000',
@@ -32,16 +32,23 @@ Dio dio(Ref ref) {
 
 @riverpod
 JobsRepository jobsRepository(Ref ref) {
-  return JobsRepository(ref.watch(dioProvider));
+  return JobsRepository(
+    dio: ref.watch(dioProvider),
+    isar: ref.watch(isarProvider),
+  );
 }
 
-/// Talks to CareerHub API's jobs endpoint. Deliberately has no Riverpod
-/// imports — it receives its Dio instance through the constructor, so it
-/// can be constructed and tested without Riverpod at all.
+/// Talks to CareerHub API's jobs endpoint and caches results in Isar for
+/// offline-first reads. Deliberately has no Riverpod imports on the class
+/// itself — it receives its Dio and Isar instances through the constructor,
+/// so it can be constructed and tested without Riverpod at all.
 class JobsRepository {
   final Dio _dio;
+  final Isar _isar;
 
-  JobsRepository(this._dio);
+  const JobsRepository({required Dio dio, required Isar isar})
+      : _dio = dio,
+        _isar = isar;
 
   Future<ApiResult<List<Job>>> getJobs() async {
     try {
@@ -54,6 +61,13 @@ class JobsRepository {
           .map(Job.fromDto)
           .toList();
 
+      await _isar.writeTxn(() async {
+        await _isar.jobCaches.clear();
+        await _isar.jobCaches.putAll(
+          jobs.map(_jobToCache).toList(),
+        );
+      });
+
       return Success(jobs);
     } on DioException catch (e) {
       return Failure(
@@ -65,9 +79,45 @@ class JobsRepository {
     }
   }
 
-  /// Converts a [DioException] into a human-readable message, based on
-  /// the kind of failure that occurred (timeout, bad response, no
-  /// connection, etc.), rather than surfacing Dio's raw exception text.
+  /// Reads every cached job out of Isar. Makes no network call — safe to
+  /// use as an offline fallback or for instant first paint before
+  /// [getJobs] resolves.
+  Future<List<Job>> getCachedJobs() async {
+    final cached = await _isar.jobCaches.where().findAll();
+    return cached.map(_jobFromCache).toList();
+  }
+
+  /// Converts a domain [Job] into its Isar-persisted [JobCache].
+  /// `id` is left as Isar.autoIncrement since getJobs() clears the
+  /// collection before every write, so no stable Isar id is needed.
+  JobCache _jobToCache(Job job) {
+    return JobCache()
+      ..jobId = job.id
+      ..title = job.title
+      ..company = job.company
+      ..location = job.location
+      ..salary = job.salary
+      ..closingDate = job.closingDate
+      ..description = job.description
+      ..employmentType = job.employmentType
+      ..isOpen = job.isOpen;
+  }
+
+  /// Converts a persisted [JobCache] back into the domain [Job] model.
+  Job _jobFromCache(JobCache cache) {
+    return Job(
+      id: cache.jobId,
+      title: cache.title,
+      company: cache.company,
+      location: cache.location,
+      salary: cache.salary,
+      closingDate: cache.closingDate,
+      description: cache.description,
+      employmentType: cache.employmentType,
+      isOpen: cache.isOpen,
+    );
+  }
+
   String _messageForDioException(DioException e) {
     return switch (e.type) {
       DioExceptionType.connectionTimeout ||
