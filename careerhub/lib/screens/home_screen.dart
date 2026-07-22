@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-
 import '../models/job.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/auth_notifier.dart';
@@ -13,25 +12,8 @@ import '../widgets/job_card.dart';
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
-  static const List<String> _filters = ['All', 'Remote', 'Full-time'];
-
-  Widget _buildCard(BuildContext context, List<Job> jobs, int index) {
-    final job = jobs[index];
-    return InkWell(
-      onTap: () => context.go('/jobs/${job.id}'),
-      child: JobCard(job: job),
-    );
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final filteredJobsAsync = ref.watch(filteredJobsProvider);
-
-    // ref.watch here — this widget must rebuild the instant connectivity
-    // flips either direction, so the banner appears/disappears on its
-    // own with no user interaction.
-    final isOffline = ref.watch(isOfflineProvider);
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('CareerHub Jobs'),
@@ -49,73 +31,11 @@ class HomeScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: Column(
+      body: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (isOffline) const _OfflineBanner(),
-          const _FilterChipRow(filters: _filters),
-          Expanded(
-            child: filteredJobsAsync.when(
-              loading: () =>
-                  const Center(child: CircularProgressIndicator()),
-              error: (error, stackTrace) {
-                debugPrint('Jobs failed to load: $error');
-                debugPrintStack(stackTrace: stackTrace);
-                return Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.error_outline,
-                        size: 48,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                      const SizedBox(height: 12),
-                      const Text('Could not load jobs.'),
-                      const SizedBox(height: 12),
-                      ElevatedButton(
-                        onPressed: () => ref.invalidate(jobsProvider),
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                );
-              },
-              data: (jobs) {
-                if (jobs.isEmpty) {
-                  return const Center(
-                    child: Text('No jobs match this filter.'),
-                  );
-                }
-
-                return LayoutBuilder(
-                  builder: (context, constraints) {
-                    if (constraints.maxWidth < 600) {
-                      return ListView.builder(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        itemCount: jobs.length,
-                        itemBuilder: (context, index) =>
-                            _buildCard(context, jobs, index),
-                      );
-                    }
-
-                    return GridView.builder(
-                      padding: const EdgeInsets.all(8),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        childAspectRatio: 1.5,
-                        crossAxisSpacing: 8,
-                        mainAxisSpacing: 8,
-                      ),
-                      itemCount: jobs.length,
-                      itemBuilder: (context, index) =>
-                          _buildCard(context, jobs, index),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
+          _FilterChips(),
+          Expanded(child: _JobList()),
         ],
       ),
     );
@@ -124,7 +44,7 @@ class HomeScreen extends ConsumerWidget {
 
 /// Shown above the job list whenever [isOfflineProvider] reports no active
 /// connection. Purely presentational — it has no logic of its own beyond
-/// rendering; HomeScreen decides *whether* to show it, this widget just
+/// rendering; [_JobList] decides *whether* to show it, this widget just
 /// decides *how*.
 class _OfflineBanner extends StatelessWidget {
   const _OfflineBanner();
@@ -153,10 +73,10 @@ class _OfflineBanner extends StatelessWidget {
   }
 }
 
-class _FilterChipRow extends ConsumerWidget {
-  final List<String> filters;
+class _FilterChips extends ConsumerWidget {
+  const _FilterChips();
 
-  const _FilterChipRow({required this.filters});
+  static const List<String> _filters = ['All', 'Remote', 'Full-time'];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -169,19 +89,110 @@ class _FilterChipRow extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: Row(
           children: [
-            for (int i = 0; i < filters.length; i++) ...[
+            for (int i = 0; i < _filters.length; i++) ...[
               if (i > 0) const SizedBox(width: 8),
               FilterChip(
-                label: Text(filters[i]),
-                selected: filters[i] == selectedFilter,
+                label: Text(_filters[i]),
+                selected: _filters[i] == selectedFilter,
                 onSelected: (_) {
-                  ref.read(filterProvider.notifier).select(filters[i]);
+                  ref.read(filterProvider.notifier).select(_filters[i]);
                 },
               ),
             ],
           ],
         ),
       ),
+    );
+  }
+}
+
+class _JobList extends ConsumerWidget {
+  const _JobList();
+
+  Widget _buildCard(BuildContext context, List<Job> jobs, int index) {
+    final job = jobs[index];
+    return InkWell(
+      onTap: () => context.go('/jobs/${job.id}'),
+      child: JobCard(job: job),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final filteredJobsAsync = ref.watch(filteredJobsProvider);
+
+    // ref.watch here — this widget must rebuild the instant connectivity
+    // flips either direction, so the banner appears/disappears on its
+    // own with no user interaction.
+    final isOffline = ref.watch(isOfflineProvider);
+
+    return Column(
+      children: [
+        if (isOffline) const _OfflineBanner(),
+        Expanded(
+          child: filteredJobsAsync.when(
+            loading: () =>
+                const Center(child: CircularProgressIndicator()),
+            error: (error, stackTrace) {
+              debugPrint('Jobs failed to load: $error');
+              debugPrintStack(stackTrace: stackTrace);
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: 48,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Could not load jobs.'),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: () => ref.invalidate(jobsProvider),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              );
+            },
+            data: (jobs) {
+              if (jobs.isEmpty) {
+                return const Center(
+                  child: Text('No jobs match this filter.'),
+                );
+              }
+
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  if (constraints.maxWidth < 600) {
+                    return ListView.builder(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      itemCount: jobs.length,
+                      itemBuilder: (context, index) =>
+                          _buildCard(context, jobs, index),
+                    );
+                  }
+
+                  return GridView.builder(
+                    padding: const EdgeInsets.all(8),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      childAspectRatio: 1.5,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                    ),
+                    itemCount: jobs.length,
+                    itemBuilder: (context, index) =>
+                        _buildCard(context, jobs, index),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
