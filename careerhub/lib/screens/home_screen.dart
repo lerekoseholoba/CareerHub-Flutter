@@ -8,6 +8,7 @@ import '../providers/auth_notifier.dart';
 import '../providers/filter_notifier.dart';
 import '../providers/job_providers.dart';
 import '../widgets/job_card.dart';
+import '../widgets/jobs_shimmer.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -131,8 +132,7 @@ class _JobList extends ConsumerWidget {
         if (isOffline) const _OfflineBanner(),
         Expanded(
           child: filteredJobsAsync.when(
-            loading: () =>
-                const Center(child: CircularProgressIndicator()),
+            loading: () => const JobsShimmer(),
             error: (error, stackTrace) {
               debugPrint('Jobs failed to load: $error');
               debugPrintStack(stackTrace: stackTrace);
