@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../models/job.dart';
 import '../providers/jobs_notifier.dart';
@@ -117,6 +118,12 @@ class JobDetailScreen extends ConsumerWidget {
                 Text('Description', style: textTheme.titleMedium),
                 const SizedBox(height: 8),
                 Text(job.description, style: textTheme.bodyMedium),
+
+                const SizedBox(height: 24),
+                FilledButton(
+                  onPressed: () => context.push('/jobs/$jobId/apply'),
+                  child: const Text('Apply for this job'),
+                ),
               ],
             ),
           );

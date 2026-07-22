@@ -5,6 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../models/auth.dart';
 import '../providers/auth_notifier.dart';
 import '../providers/auth_provider.dart';
+import '../screens/apply_screen.dart';
 import '../screens/home_screen.dart';
 import '../screens/job_detail_screen.dart';
 import '../screens/login_screen.dart';
@@ -83,6 +84,15 @@ GoRouter appRouter(Ref ref) {
                       final id = state.pathParameters['jobId']!;
                       return JobDetailScreen(jobId: id);
                     },
+                    routes: [
+                      GoRoute(
+                        path: 'apply',
+                        builder: (context, state) {
+                          final id = state.pathParameters['jobId']!;
+                          return ApplyScreen(jobId: id);
+                        },
+                      ),
+                    ],
                   ),
                 ],
               ),
