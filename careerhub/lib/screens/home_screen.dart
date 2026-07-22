@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+
 import '../models/job.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/auth_notifier.dart';
 import '../providers/filter_notifier.dart';
 import '../providers/job_providers.dart';
 import '../widgets/job_card.dart';
@@ -31,7 +33,22 @@ class HomeScreen extends ConsumerWidget {
     final isOffline = ref.watch(isOfflineProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('CareerHub Jobs')),
+      appBar: AppBar(
+        title: const Text('CareerHub Jobs'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            onPressed: () {
+              // Clear out user-specific job data before logging out so a
+              // subsequent login doesn't briefly flash the previous
+              // user's cached list.
+              ref.invalidate(jobsProvider);
+              ref.invalidate(filteredJobsProvider);
+              ref.read(authProvider.notifier).logout();
+            },
+          ),
+        ],
+      ),
       body: Column(
         children: [
           if (isOffline) const _OfflineBanner(),

@@ -47,7 +47,7 @@ final class DioProvider extends $FunctionalProvider<Dio, Dio, Dio>
   }
 }
 
-String _$dioHash() => r'2e7a335d02ae972e381ad594425163cc3e064ad2';
+String _$dioHash() => r'ddec33cabca00eb9c608684bf1a12dc198fd6004';
 
 @ProviderFor(jobsRepository)
 final jobsRepositoryProvider = JobsRepositoryProvider._();

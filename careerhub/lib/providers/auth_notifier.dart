@@ -26,5 +26,23 @@ class AuthNotifier extends _$AuthNotifier {
     return Authenticated(user: user);
   }
 
-  // login() and logout() unchanged
+  Future<void> login(String email, String password) async {
+    final authRepository = ref.read(authRepositoryProvider);
+
+    state = const AsyncData(Authenticating());
+
+    final result = await authRepository.login(email, password);
+
+    state = switch (result) {
+      Success(:final data) => AsyncData(Authenticated(user: data)),
+      Failure(:final message) => AsyncData(AuthError(message)),
+    };
+  }
+
+  Future<void> logout() async {
+    final authRepository = ref.read(authRepositoryProvider);
+
+    await authRepository.logout();
+    state = const AsyncData(Unauthenticated());
+  }
 }

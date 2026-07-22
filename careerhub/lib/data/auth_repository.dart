@@ -103,7 +103,7 @@ class AuthRepository {
   Future<ApiResult<User>> login(String email, String password) async {
     try {
       final response = await _dio.post(
-        '/api/auth/login',
+        '/api/v1/auth/login',
         data: {'email': email, 'password': password},
       );
 
@@ -193,7 +193,6 @@ class AuthRepository {
 
     final decodedBytes = base64Url.decode(payload);
     final decodedString = utf8.decode(decodedBytes);
-
     return jsonDecode(decodedString) as Map<String, dynamic>;
   }
 }
