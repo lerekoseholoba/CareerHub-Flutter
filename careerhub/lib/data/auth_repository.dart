@@ -89,14 +89,23 @@ class AuthRepository {
   /// Builds a [User] from a token's claims. Assumes the token is already
   /// known to be valid and non-expired by the time this is called —
   /// callers should check [isTokenExpired] first.
+  ///
+  /// This backend's JWTs carry `sub` (or `nameid`) for the user id and
+  /// do not include `email` or `name` claims, so those are read
+  /// defensively rather than force-cast — a missing claim falls back
+  /// to an empty string / the id instead of throwing.
   User decodeUser(String token) {
     final claims = _decodeJwtPayload(token);
-    final email = claims['email'] as String;
+
+    final id = (claims['sub'] ?? claims['nameid']) as String;
+    final email = claims['email'] as String? ?? '';
+    final displayName =
+        (claims['name'] as String?) ?? (email.isNotEmpty ? email : id);
 
     return User(
-      id: claims['sub'] as String,
+      id: id,
       email: email,
-      displayName: (claims['name'] as String?) ?? email,
+      displayName: displayName,
     );
   }
 
@@ -107,11 +116,17 @@ class AuthRepository {
         data: {'email': email, 'password': password},
       );
 
-      final accessToken = response.data['accessToken'] as String;
-      final refreshToken = response.data['refreshToken'] as String;
+      // This backend returns the access token under "token", not
+      // "accessToken", and does not currently return a refresh token
+      // from the login endpoint at all — so the refresh token is read
+      // defensively and only persisted if present.
+      final accessToken = response.data['token'] as String;
+      final refreshToken = response.data['refreshToken'] as String?;
 
       await _storage.write(key: _accessTokenKey, value: accessToken);
-      await _storage.write(key: _refreshTokenKey, value: refreshToken);
+      if (refreshToken != null) {
+        await _storage.write(key: _refreshTokenKey, value: refreshToken);
+      }
 
       return Success(decodeUser(accessToken));
     } on DioException catch (e) {
@@ -140,7 +155,8 @@ class AuthRepository {
         data: {'refreshToken': refreshToken},
       );
 
-      final newAccessToken = response.data['accessToken'] as String;
+      final newAccessToken =
+          (response.data['token'] ?? response.data['accessToken']) as String;
       await _storage.write(key: _accessTokenKey, value: newAccessToken);
 
       final newRefreshToken = response.data['refreshToken'] as String?;
