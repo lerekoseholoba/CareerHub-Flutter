@@ -77,7 +77,20 @@ class _OfflineBanner extends StatelessWidget {
 class _FilterChips extends ConsumerWidget {
   const _FilterChips();
 
-  static const List<String> _filters = ['All', 'Remote', 'Full-time'];
+  // Each entry is (display label, actual filter value used for matching).
+  // The label is what the user sees on the chip; the value is what gets
+  // compared against `job.employmentType` (or 'Remote'/'All') inside
+  // filteredJobsProvider — and what gets persisted via
+  // FilterNotifier.select(). Keeping these separate lets the UI show a
+  // friendly "Full-time" while the match logic still uses the API's
+  // actual 'FullTime' string, avoiding the silent-empty-list bug from
+  // a label/value mismatch.
+  static const List<(String label, String value)> _filters = [
+    ('All', 'All'),
+    ('Remote', 'Remote'),
+    ('Full-time', 'FullTime'),
+    ('Contract', 'Contract'),
+  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -93,10 +106,10 @@ class _FilterChips extends ConsumerWidget {
             for (int i = 0; i < _filters.length; i++) ...[
               if (i > 0) const SizedBox(width: 8),
               FilterChip(
-                label: Text(_filters[i]),
-                selected: _filters[i] == selectedFilter,
+                label: Text(_filters[i].$1),
+                selected: _filters[i].$2 == selectedFilter,
                 onSelected: (_) {
-                  ref.read(filterProvider.notifier).select(_filters[i]);
+                  ref.read(filterProvider.notifier).select(_filters[i].$2);
                 },
               ),
             ],
