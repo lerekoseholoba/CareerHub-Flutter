@@ -1,0 +1,54 @@
+name: Release
+
+# Release pipeline: runs on push to main, after the Flutter Test quality
+# gate (flutter_test.yml) has already validated the commit. Produces an
+# unsigned release Android App Bundle (.aab) as a workflow artifact.
+# Signing is not yet implemented — see "Release Pipeline" in README.md
+# for the documented next step.
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Write production config
+        run: echo '${{ secrets.CONFIG_PROD_JSON }}' > config.prod.json
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Write dev config for tests
+        run: echo '${{ secrets.CONFIG_DEV_JSON }}' > config.dev.json
+
+      - name: Run tests (dev config)
+        # Tests must never run against the production API URL, so this
+        # step explicitly points at config.dev.json, not config.prod.json.
+        run: flutter test --dart-define-from-file=config.dev.json
+
+      - name: Build release App Bundle (production config)
+        run: flutter build appbundle --release --dart-define-from-file=config.prod.json
+
+      - name: Upload release App Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 30
