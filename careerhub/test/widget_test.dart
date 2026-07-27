@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:careerhub/core/prefs_provider.dart';
 import 'package:careerhub/main.dart';
 import 'package:careerhub/models/job.dart';
+import 'package:careerhub/providers/connectivity_provider.dart';
 import 'package:careerhub/providers/jobs_notifier.dart';
+import 'package:careerhub/widgets/jobs_shimmer.dart';
 
 /// Fake replacement for JobsNotifier used only in this test.
 ///
@@ -73,6 +77,40 @@ class _FakeJobsNotifier extends JobsNotifier {
   }
 }
 
+/// Shared override list for both tests below.
+///
+/// isOfflineProvider is overridden with a fixed `false` because it
+/// transitively depends on connectivityStreamProvider, which wraps
+/// connectivity_plus's real platform stream
+/// (`Connectivity().onConnectivityChanged`). In a plain widget test
+/// there's no platform implementation registered to answer that call,
+/// so it throws.
+///
+/// prefsProvider is overridden with an in-memory SharedPreferences
+/// instance (via setMockInitialValues, the standard shared_preferences
+/// testing pattern) because FilterNotifier.build() calls
+/// ref.watch(prefsProvider) synchronously, assuming it's already been
+/// overridden with a loaded instance — exactly like main.dart does
+/// before runApp(). Without this override it throws, which propagates
+/// through filterProvider -> filteredJobsProvider -> _JobList's watch,
+/// cascading into a Riverpod ProviderException, a RenderFlex overflow
+/// (Flutter's error widget rendering unconstrained once _JobList's real
+/// build crashed), and every find.text(...) assertion failing because
+/// the job list never actually got to render.
+///
+/// Async because SharedPreferences.getInstance() is async even against
+/// the mock in-memory store — both call sites below must await this.
+_testOverrides() async {
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
+
+  return [
+    jobsProvider.overrideWith(() => _FakeJobsNotifier()),
+    isOfflineProvider.overrideWithValue(false),
+    prefsProvider.overrideWithValue(prefs),
+  ];
+}
+
 void main() {
   testWidgets(
     'shows loading, then renders job cards, status badges, filter chips, and nav bar',
@@ -82,15 +120,9 @@ void main() {
       // runApp() call, which this test never runs. So the test has to
       // recreate that same wrapping itself, or every ref.watch/ref.read
       // call in HomeScreen and its chips throws "No ProviderScope found".
-      //
-      // jobsNotifierProvider is overridden here with the fake notifier
-      // above, since the real one now calls a live API that doesn't
-      // exist in the test environment.
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            jobsProvider.overrideWith(() => _FakeJobsNotifier()),
-          ],
+          overrides: await _testOverrides(),
           child: const CareerHubApp(),
         ),
       );
@@ -98,8 +130,10 @@ void main() {
       // --- Loading phase ---
       // Immediately after the first pump, jobsProvider's simulated
       // delay has not elapsed yet, so the screen must be showing the
-      // spinner and nothing from the data state.
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      // shimmer placeholder and nothing from the data state.
+      // (HomeScreen renders JobsShimmer for the loading state, not a
+      // CircularProgressIndicator — this test predated that change.)
+      expect(find.byType(JobsShimmer), findsOneWidget);
       expect(find.text('Senior Flutter Developer'), findsNothing);
 
       // Fix for failure mode 2 (Question 4): advance the fake clock
@@ -118,7 +152,7 @@ void main() {
       await tester.pump();
 
       // --- Loading indicator gone ---
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(JobsShimmer), findsNothing);
 
       // --- All four job cards render ---
       expect(find.text('Senior Flutter Developer'), findsOneWidget);
@@ -133,7 +167,10 @@ void main() {
       expect(find.text('Closed'), findsOneWidget);
 
       // --- Filter chips render correctly ---
-      expect(find.byType(FilterChip), findsNWidgets(3));
+      // HomeScreen's _FilterChips._filters list has four entries (All,
+      // Remote, Full-time, Contract) — this test predated the Contract
+      // chip being added.
+      expect(find.byType(FilterChip), findsNWidgets(4));
       expect(find.text('All'), findsOneWidget);
       // find.text('Remote') would be ambiguous here too — the Backend
       // Engineer job card also shows "Remote" as its location — so this
@@ -144,6 +181,10 @@ void main() {
       // Engineer) all show "Full-time" as their employment type — so
       // this targets the FilterChip specifically.
       expect(find.widgetWithText(FilterChip, 'Full-time'), findsOneWidget);
+      // 'Contract' also appears as the Junior Data Analyst job card's
+      // employment type text, so target the FilterChip specifically
+      // here too, same reasoning as above.
+      expect(find.widgetWithText(FilterChip, 'Contract'), findsOneWidget);
 
       // --- NavigationBar destinations render correctly ---
       // These labels ("Jobs", "Profile") are new text that didn't exist
@@ -166,9 +207,7 @@ void main() {
     (WidgetTester tester) async {
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            jobsProvider.overrideWith(() => _FakeJobsNotifier()),
-          ],
+          overrides: await _testOverrides(),
           child: const CareerHubApp(),
         ),
       );

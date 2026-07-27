@@ -396,3 +396,107 @@ Regarding override timing: `overrideWithValue` takes effect the moment the `Prov
 **What would happen if the notifier threw regardless of a warm cache.** `filteredJobsProvider` derives its value via `jobsAsync.whenData(...)` — `whenData` only transforms the `data` case; `loading` and `error` states pass through completely untouched. So if `JobsNotifier` threw on every network failure (no cache fallback), `filteredJobsProvider` would resolve to `AsyncError(exception)` as well, and the jobs screen's `.when()` would render its `error` arm — replacing a perfectly good, already-visible cached list with the "Could not load jobs" message and a retry button. That would be a real regression: the user had working (if slightly stale) data on screen, and a transient network hiccup would yank it away and show an error instead. Throwing would be the *more* correct choice only in the one case already implemented: when the cache is empty and the network genuinely fails — there, an error is the only honest thing to show, since there's nothing else to offer.
 
 **`isOfflineProvider`'s state at first render, on a cold boot, while already offline.** Since `connectivity_plus`'s stream only emits on a *change* in connectivity — never an initial reading on subscription — `connectivityStreamProvider` starts in `AsyncLoading()` and, critically, if the device was already offline before the app launched (no transition occurs after subscribing), that stream may never emit at all until some future connectivity *change* happens (e.g., toggling airplane mode off and back on). `isOfflineProvider`'s `.when()` returns `false` for the `loading` arm, so at the very first render — and potentially for as long as the device's connectivity state doesn't change again — `isOfflineProvider` evaluates to `false`. The practical effect: on a cold boot while already offline, the user sees the cached job list (correctly, via the cache-then-network path) but with **no offline banner**, since the banner is gated on `isOfflineProvider` being `true`. This is a genuine limitation of the current design worth being upfront about, rather than a scenario it actually handles.
+
+## Assignment-3.2 — Coverage Analysis
+**Date:** 2026-07-27
+
+Coverage data below is read directly from `coverage/lcov.info`, generated
+by `flutter test --coverage` (widget + unit tests only — the Patrol
+integration test in `integration_test/` is not included in this run, per
+its own coverage instrumentation requirements).
+
+### Coverage percentages
+
+| File | Lines Found (LF) | Lines Hit (LH) | Coverage |
+|---|---|---|---|
+| `lib/providers/jobs_notifier.dart` | 12 | 11 | **91.7%** |
+| `lib/providers/job_providers.dart` (`filteredJobsProvider`) | 7 | 7 | **100%** |
+| `lib/widgets/job_card.dart` | 45 | 36 | **80.0%** |
+| `lib/screens/apply_screen.dart` | 51 | 38 | **74.5%** |
+
+### Why each file sits where it does
+
+**`jobs_notifier.dart` — 91.7%.** Only one line (line 22) shows `DA:22,0`
+(zero executions) while every surrounding line is hit at least once.
+This is the kind of narrow gap mocktail-based unit tests (Parts 3–4) are
+supposed to close: the mocktail tests stub `JobsRepository.getJobs()`
+with `when()` and can force either a `Success` or a `Failure` result on
+demand, so a single uncovered line here almost certainly means one
+specific branch — most likely the `Failure` → thrown-exception path, or
+one arm of a conditional — wasn't asserted against with `verify()`. This
+is the cheapest possible gap to close: a single additional mocktail test
+case that stubs the repository to return `Failure` and asserts the
+notifier's resulting `AsyncError` state should bring this file to 100%.
+
+**`job_providers.dart` — 100%.** Every line in `filteredJobsProvider`
+was executed at least once. This makes sense given the widget test suite
+(`test/widget_test.dart`): the first test renders the full, unfiltered
+job list (exercising the `'All'` branch), and the second test taps the
+`Remote` filter chip (exercising the `'Remote'` branch and, by process of
+elimination given four fake jobs of mixed types, the `switch`'s default
+`employmentType`-matching arm as well). One caveat: **line** coverage is
+not **branch** coverage — the `switch` expression's three case arms sit
+on very few physical lines, so 100% line coverage here doesn't
+guarantee every individual `case` was independently exercised, only that
+every line containing them was reached at least once.
+
+**`job_card.dart` — 80.0%.** The uncovered block is concentrated around
+a conditional branch (`DA:98,0`–`DA:105,0`, plus `DA:117,0`–`DA:120,0`)
+that never executes with the fake data used in `test/widget_test.dart`.
+All four fake jobs in `_FakeJobsNotifier` are created with
+`closingDate: null`, so any code path in `JobCard` that only renders when
+a job *has* a closing date (e.g. a "Closes on ..." label) is
+structurally unreachable with the current fake dataset — not because the
+code is broken, but because no widget test supplies a job with a
+non-null `closingDate`. Closing this gap doesn't need Patrol or a new
+test layer — it needs one more entry in `_FakeJobsNotifier`'s hardcoded
+list with a real `closingDate` value.
+
+**`apply_screen.dart` — 74.5%.** This is the most structurally
+significant gap, and it splits cleanly along the same line the
+assignment's Question 3 draws between widget tests and Patrol.
+
+Uncovered lines fall into two groups:
+
+1. **The successful-submission branch inside `submit()`** — the lines
+   that only run when `formKey.currentState!.saveAndValidate()` returns
+   `true`: building the `values` map, the `debugPrint`, the
+   `ScaffoldMessenger.showSnackBar` call, and `Navigator.pop()`. The
+   coverage data shows `saveAndValidate()` itself *was* called (its own
+   line has hits), but every line inside the `if (isValid)` block has
+   zero — meaning every widget-test attempt to submit resulted in an
+   *invalid* form, and the success path never ran.
+
+2. **The business-rule bodies of three custom field validators**: the
+   non-negative-number check inside `years_experience`'s validator, the
+   past-date check inside `start_date`'s validator, and the
+   must-be-checked check inside the `terms` checkbox's validator. All
+   three sit behind `FormBuilderValidators.compose([required(), ...])`
+   (or an equivalent required check), which short-circuits — if the
+   field is left empty, `required()` fails first and the custom closure
+   after it never runs at all.
+
+Both groups trace back to the same root cause: **no widget test ever
+successfully sets the `start_date` field**, because doing so means
+tapping into a real `FormBuilderDateTimePicker`/`showDatePicker` calendar
+grid and selecting a specific day cell — exactly the interaction Question
+3 identifies as unreliable in a headless widget-test engine, since
+`tester.tap()` can't reliably target a day cell across different screen
+sizes, calendar layouts, and current dates without either the real
+platform rendering a Patrol test runs against, or fragile hardcoded
+coordinates that break the moment the current date rolls into a
+different calendar layout. Without a real date ever entered, the form
+can never fully validate, `submit()`'s success branch can never run, and
+the two other business-rule validators downstream of it never get
+exercised either.
+
+This is precisely the boundary the test pyramid is supposed to enforce,
+not paper over: the **Patrol integration test** (Part 7) is what
+actually drives a real date-picker selection against the compiled app
+and confirms `ApplyScreen`'s full valid-submission flow end-to-end,
+including the `'Application submitted!'` `SnackBar`. Widget tests are
+the right tool for asserting `ApplyScreen`'s static structure, field
+labels, and validation-error *messages* in isolation; they are the wrong
+tool for asserting the date picker's actual selection behavior, and this
+coverage gap is the expected, correct division of labor between the two
+layers — not a deficiency to be closed by writing more widget tests.
