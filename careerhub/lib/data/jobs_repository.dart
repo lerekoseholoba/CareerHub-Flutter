@@ -7,6 +7,7 @@ import 'api_result.dart';
 import 'auth_interceptor.dart';
 import '../providers/auth_provider.dart';
 import '../core/isar_provider.dart';
+import '../config/app_config.dart';
 import 'job_cache.dart';
 import 'job_dto.dart';
 import '../models/job.dart';
@@ -17,27 +18,24 @@ part 'jobs_repository.g.dart';
 Dio dio(Ref ref) {
   final dio = Dio(
     BaseOptions(
-      baseUrl: const String.fromEnvironment(
-        'API_BASE_URL',
-        defaultValue: 'http://10.0.2.2:5000',
-      ),
+      baseUrl: AppConfig.apiBaseUrl,
       connectTimeout: const Duration(seconds: 120),
       receiveTimeout: const Duration(seconds: 120),
     ),
   );
 
   dio.interceptors.add(
-    LogInterceptor(requestBody: true, responseBody: true),
+    LogInterceptor(
+      requestBody: AppConfig.environment == 'dev',
+      responseBody: AppConfig.environment == 'dev',
+    ),
   );
 
   // Plain client used by AuthInterceptor to retry requests after a token
   // refresh, without re-triggering the auth interceptor itself.
   final retryDio = Dio(
     BaseOptions(
-      baseUrl: const String.fromEnvironment(
-        'API_BASE_URL',
-        defaultValue: 'http://10.0.2.2:5000',
-      ),
+      baseUrl: AppConfig.apiBaseUrl,
     ),
   );
 
