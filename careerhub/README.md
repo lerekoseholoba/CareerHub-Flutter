@@ -500,3 +500,62 @@ labels, and validation-error *messages* in isolation; they are the wrong
 tool for asserting the date picker's actual selection behavior, and this
 coverage gap is the expected, correct division of labor between the two
 layers — not a deficiency to be closed by writing more widget tests.
+
+---
+
+# Assignment-3.3 — CareerHub: CI/CD Release Pipeline
+
+## Release Pipeline
+
+`.github/workflows/release.yml` runs on every push to `main`, as a
+separate job from the `flutter_test.yml` quality gate. It installs
+dependencies, writes `config.prod.json` and `config.dev.json` from
+GitHub secrets, runs `flutter analyze` and `flutter test` (against the
+**dev** config only — tests must never run against the production API),
+then builds a release Android App Bundle with
+`flutter build appbundle --release --dart-define-from-file=config.prod.json`
+and uploads it as a workflow artifact named `android-release-aab`
+(30-day retention).
+
+**The AAB this workflow produces is unsigned.** The Play Store rejects
+unsigned bundles, so signing is documented here as the next step rather
+than implemented in this assignment.
+
+### What signing will require
+
+Two pieces of information will need to be stored as GitHub secrets:
+
+1. **The base64-encoded keystore file** — the `.jks`/`.keystore` file
+   used to sign release builds, encoded as base64 text so it can be
+   stored as a secret (e.g. `KEYSTORE_BASE64`) and safely passed through
+   GitHub's secrets mechanism, which only accepts text values.
+2. **The keystore credentials** — the keystore password, the key alias,
+   and the key password (e.g. `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
+   `KEY_PASSWORD`), stored as separate secrets so the keystore file
+   alone is useless without them.
+
+### Where these get decoded and consumed
+
+In a future workflow step, `KEYSTORE_BASE64` would be decoded back into
+a binary keystore file on the runner (e.g. via `base64 -d` into
+`android/app/keystore.jks`), written just before the build step and not
+committed to the repository.
+
+On the Gradle side, `android/app/build.gradle.kts` (or `build.gradle`)
+is where these values get consumed: a `signingConfigs { release { ... } }`
+block would reference the keystore file path and the three credential
+values, and the `buildTypes { release { signingConfig = signingConfigs.getByName("release") } }`
+block would apply that signing config to release builds. Conventionally,
+the credential values themselves aren't hardcoded into `build.gradle.kts`
+directly — they're read from environment variables or a local, gitignored
+`key.properties` file, which the CI workflow would populate at build
+time from the GitHub secrets, so the signing values never appear in the
+repository or in Gradle files in plaintext.
+
+## Local verification note
+
+This repository/environment was used to write and review the workflow
+files above, but `flutter analyze` and `flutter test` were not run
+locally as part of this step — verify both commands pass on your own
+machine (or confirm the workflow run in the Actions tab) before
+considering Step 3.4 complete.
