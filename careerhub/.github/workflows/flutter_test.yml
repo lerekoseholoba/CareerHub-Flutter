@@ -1,0 +1,48 @@
+name: Flutter Test
+
+# Patrol's integration test (integration_test/job_application_flow_test.dart)
+# is intentionally NOT run here — it requires a connected Android/iOS
+# device or emulator, which this workflow doesn't provision. Run it
+# manually, or wire it into a separate device-farm workflow.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          # Matches this project's Dart SDK constraint (pubspec.yaml:
+          # sdk: '>=3.8.0 <4.0.0') — Flutter 3.32.0 bundles Dart 3.8.0.
+          # Verify against your local `flutter --version` and adjust if
+          # your machine is on a different patch version.
+          flutter-version: '3.32.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Run tests with coverage
+        run: flutter test --coverage
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/lcov.info

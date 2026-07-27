@@ -291,3 +291,212 @@ At the product level, using the job's position in the *currently filtered* list 
 **Where does the test land, and does it match assertions?** With `initialLocation: '/jobs'` and no redirect logic anywhere in the router, GoRouter resolves straight to `HomeScreen` within the same build pass — confirmed directly by the widget test, which asserts `CircularProgressIndicator` is present immediately after `pumpWidget`, with no extra pump inserted beforehand for route resolution. So the test lands on the correct first screen with no timing gap to account for on the routing side; the only pump still required is the pre-existing one that advances past `jobsProvider`'s simulated 1.5s delay, unchanged from before routing was added.
 
 **Does the test need changes to see the jobs list?** No — the same `find.text(...)`/`find.byType(...)` calls for job cards, status badges, and filter chips still apply once the (already-resolved) route's data loads, since the underlying screen and its Riverpod providers are unchanged. What *did* need to change was adding new assertions for the widgets the shell introduces — confirming `NavigationBar` and its "Jobs"/"Profile" labels are present — and checking those don't collide with any existing `find.text(...)` call (they don't: the AppBar title is the whole string `'CareerHub Jobs'`, not the bare word `'Jobs'`, and `'Profile'` doesn't appear anywhere else in the tree).
+
+---
+
+# Assignment-2.1 — CareerHub: HTTP, Repositories & Code Generation
+
+## Part 1 — Written Decisions
+
+### Question 1 — Why a DTO, not `fromJson` on the Job model
+
+**Field mismatches — API response vs. Flutter `Job` model:**
+
+| API field name | `Job` model field | File that breaks if the API renames this tomorrow (no DTO) |
+|---|---|---|
+| `job_title` | `title` | `job_card.dart`, `job_detail_screen.dart`, `home_screen.dart` (AppBar/search), `job_providers.dart` (filter predicate) |
+| `company_name` | `company` | `job_card.dart`, `job_detail_screen.dart` |
+| `job_location` | `location` | `job_card.dart`, `job_detail_screen.dart`, `job_providers.dart` (`"Remote"` filter predicate) |
+| `salary_range` | `salary` | `job_card.dart` (`displaySalary` getter), `job_detail_screen.dart`, any future sort/filter-by-pay feature |
+| `application_deadline` | `closingDate` | `job_card.dart`, `job_detail_screen.dart` |
+| `job_description` | `description` | `job_detail_screen.dart` |
+| `job_type` | `employmentType` | `job_card.dart`, `job_providers.dart` (`"Full-time"` filter predicate) |
+| `is_active` | `isOpen` | `job_card.dart` (`JobStatusBadge`), `job_providers.dart` |
+
+**Why a DTO limits the blast radius.** With a `JobDto` sitting between the wire format and `Job`, the API's naming choices are only ever read in one place: `JobDto.fromJson`. If the API renames `job_title` to `title` tomorrow, exactly **one file** changes — `job_dto.dart` — because the DTO's job is to absorb whatever the API calls things and hand back a shape whose *names* are decided by me, not by the backend team. `Job` itself, and everything downstream of it (`JobCard`, `HomeScreen`, `JobDetailScreen`, `job_providers.dart`, every widget test), never reads a JSON key at all — they only ever read `Job.title`, which hasn't moved.
+
+Without a DTO — `fromJson` written directly on `Job`, meaning `Job`'s own field names *are* the wire format — the rename forces a choice: either leave `Job.title` mismatched from what the API now calls the field (which defeats the point of ever aligning names in the first place), or rename the Dart field to match, at which point **every file that reads `job.title`** has to change too, because the field itself no longer exists under its old name. That's `job_card.dart`, `job_detail_screen.dart`, `home_screen.dart`, `job_providers.dart`, and every test that constructs or asserts against a `Job`. The DTO turns an app-wide rename into a one-file, one-line diff; skipping it turns the same API change into a multi-file refactor, because the model was never actually insulated from the API — it just looked like it was until the API changed.
+
+**Should the DTO capture fields the `Job` model doesn't expose?** Yes. The API surface and the Week 1 UI decision about what to *show* are two separate concerns, and conflating them means the DTO's shape is only ever "whatever `Job` currently needs," not "what the API actually returns." Six months from now, when a feature like "views this listing has received" or "number of applicants" gets requested, the alternative — a DTO that silently dropped those fields — means re-opening the parsing layer from scratch: re-reading the raw API docs, re-checking exact key names and types, and re-verifying nothing else in that response shape has quietly changed in the interim. Capturing the full API response in the DTO now means that day's work is just "add a field to `Job` and read `dto.viewCount` in the mapper" — the parsing risk is paid once, at the boundary, rather than being re-paid every time a Week 1 decision about what to display gets revisited.
+
+---
+
+### Question 2 — Why the repository owns Dio, not the provider
+
+**Classes calling `ref.watch(jobsProvider)` or `ref.watch(filteredJobsProvider)`:** `HomeScreen` (via `filteredJobsProvider`, to build the list/grid) and `JobDetailScreen` (via `jobsProvider`, to look up a single job by the `:jobId` route parameter — since the URL carries an id, not a `Job` object, per the routing section's Question 3). Of these two callers, **zero** need to know whether the data came from an HTTP call, a local database, or a hardcoded list — both only ever consume `AsyncValue<List<Job>>` and never see a `Dio`, a `Response`, or a JSON map.
+
+**Switching HTTP clients.**
+
+| | Files that change |
+|---|---|
+| **With repository pattern** | `jobs_repository.dart` (the `Dio` instance and the request/parsing call) — 1 file. If the `Dio` instance itself is constructed in a separate `dio_client.dart` for reuse across repositories, that file changes too — 2 files at most. |
+| **Without repository (Dio used directly in `JobsNotifier`)** | `jobs_notifier.dart` changes (the fetch call itself), *and* the widget test's provider override has to change if it was mocking Dio-specific behavior rather than a clean repository interface, *and* any other notifier that happened to construct its own `Dio` instance inline (since there's no single shared place for it) — 2–3+ files, and the count grows with every additional notifier that talks to the network. |
+
+The repository-pattern list is shorter because it draws a hard line between "how do I get the data" (the repository's only job) and "what do I do with the data once I have it" (the notifier's only job) — swapping the *how* never touches the *what*. That distinction matters most on a team: two people can work on `jobs_notifier.dart` (state, filtering logic) and `jobs_repository.dart` (networking) in the same afternoon without ever touching the same file, so there's no merge conflict and no need to coordinate who's editing what. Without the repository, both concerns live in one file, so a networking change and a state-logic change from two different people collide in the same diff.
+
+---
+
+### Question 3 — What `@riverpod` generates, and why the red underline is expected
+
+**What `_$JobsNotifier` is.** It's a base class that doesn't exist yet at the moment the annotation is written — it's the class the `build_runner` code generator is going to produce inside `jobs_notifier.g.dart`, based on reading the `@riverpod` annotation and the shape of the hand-written `JobsNotifier` class beneath it. The red underline is the analyzer correctly reporting that `_$JobsNotifier` has no declaration anywhere in the project *yet* — the code is not broken, the generated file simply hasn't been generated yet. The underline disappears the moment `dart run build_runner build --delete-conflicting-outputs` is run (or, during active development, `dart run build_runner watch --delete-conflicting-outputs` runs it automatically on every save) — that command creates `jobs_notifier.g.dart`, `_$JobsNotifier` exists on disk, and the analyzer resolves it.
+
+**What the generator reads.** Opening `jobs_notifier.g.dart` after running the command shows the generated provider declaration, e.g. `AutoDisposeAsyncNotifierProvider<JobsNotifier, List<Job>>`. The second type parameter, `List<Job>`, is not typed anywhere by hand in the generated file — it's read directly from the **declared return type of `JobsNotifier.build()`** in the hand-written class (`Future<List<Job>> build() { ... }`). The generator strips the `Future`/`FutureOr` wrapper and uses the inner type as the notifier's state type; the class name `JobsNotifier` itself becomes the first type parameter.
+
+**A pre-codegen manual mistake.** Before code generation, a developer writing that provider declaration by hand could type the state type parameter as `AsyncValue<List<Job>>` instead of plain `List<Job>` — i.e., double-wrapping the type the notifier already wraps in `AsyncValue` internally. This compiles cleanly, because `AsyncValue<List<Job>>` is a perfectly valid generic type argument and nothing at compile time checks it against what `build()` actually returns. The bug only surfaces at runtime, the first time a consumer calls `.value` on the resulting `AsyncValue<AsyncValue<List<Job>>>` and gets back another `AsyncValue` instead of a `List<Job>`, throwing a cast error deep inside a widget that expected a list. The generator makes this mistake impossible because there is only ever **one** source of truth for the state type — `build()`'s own return type — and the generated declaration is mechanically derived from it, rather than being a second, independently hand-typed declaration that a person has to remember to keep in sync with the first.
+
+---
+
+### Question 4 — Why the test overrides the provider instead of mocking the network
+
+**The failure path with no API server available.** `Dio` attempts the request, gets no response (no server listening on that host/port in the test environment), and throws — typically a `DioException` wrapping a connection/socket error. That exception propagates up out of the repository call and out of `JobsNotifier.build()`, which is an `async` method. Riverpod's `AsyncNotifier` machinery wraps `build()` in its own try/catch internally, so the thrown exception is **caught by Riverpod itself**, not left as an unhandled exception crashing the test run — the provider's state becomes `AsyncValue.error(...)` rather than the app crashing outright. The widget tree then renders whatever branch the UI has wired up for the error case (an error message, or, if no error branch has been written yet, whatever the `data`/`loading` code falls through to by default). So the test does not fail on an unhandled exception — it fails on an **assertion**: `find.text('Senior Flutter Developer')` (or similar) returns `findsNothing`, because the actual rendered tree is the error state, not the data state the assertion expected.
+
+**What `overrideWith` does, in one sentence.** `overrideWith` replaces only `jobsNotifierProvider`'s own implementation — swapping the real network-backed `build()` for a fake one that returns canned data synchronously — while leaving every other provider and every widget that reads it (`HomeScreen`, `JobDetailScreen`, `filteredJobsProvider`) completely untouched; they keep calling `ref.watch(jobsProvider)` exactly as before and simply receive the override's data instead of a real HTTP response.
+
+**The widget test's single responsibility:** to verify that `HomeScreen` renders the correct widget tree for a given `AsyncValue<List<Job>>` state — loading spinner for loading, job cards for data, error message for error.
+
+Two things it is explicitly **not** responsible for testing:
+1. Whether `JobDto.fromJson` correctly maps the API's actual field names onto `Job` — that's a **unit test** on `JobDto`/the repository's parsing logic, run against sample JSON, with no widget tree involved at all.
+2. Whether the real CareerHub API actually returns the response shape the DTO expects, and whether the app behaves correctly against the live network — that's an **integration test** (or manual QA against a staging server), since a widget test's `ProviderScope` override deliberately never touches the real network.
+
+## Assignment 2.3 — Local Persistence and Offline-First
+_Answered 2026-07-21, before any Part 5+ code was written._
+
+### QUESTION 1 — The two persistence mechanisms and why they are not interchangeable
+
+**Why the jobs list can't live in SharedPreferences.** SharedPreferences only accepts `String`, `bool`, `int`, `double`, and `List<String>` — a `List<Job>` isn't any of those, so the only way to force it in is to serialize it: `jsonEncode` a `List<Map<String, dynamic>>` derived from every `Job` into a single `String`, store that one string under one key, and on every read, `jsonDecode` that string back into a `List<dynamic>` before mapping each entry back into a `Job`. Both `jsonEncode` and `jsonDecode` are synchronous, CPU-bound calls that run on whatever isolate calls them — for a UI app, that's the main isolate, the same one responsible for building widgets, laying out, painting, and responding to touch input. If the jobs list is large, decoding it blocks that isolate for the entire duration of the decode. If the user happens to navigate to the jobs screen while a previous decode is still running (e.g., a background refresh triggered a re-cache write/read cycle), the UI simply cannot process that navigation — no frames get built, no gestures get handled — until the synchronous decode finishes, which shows up to the user as a frozen, unresponsive app rather than a graceful loading state.
+
+**Why the jobs list can't be an arbitrary `List<Job>` in Isar without a schema class.** Isar's storage engine is a binary column store, not a JSON document store — it needs to know, at compile time, the exact byte layout of every field (its type, its offset, whether it's indexed) so it can read and write records without runtime reflection, which Dart's AOT-compiled release builds don't support. The `@collection` annotation plus the code generator are what produce that byte layout: the generator emits a `Schema` object describing every property and its Isar type, a `serialize`/`deserialize` pair that knows how to convert between the Dart object and that binary layout, and a type-safe query-builder extension (`where()`, `filter()`, etc.) built against those exact field names. A plain Dart class has none of this — Isar has no annotation to read, so it has no schema, no generated (de)serializer, and no query API to call against it at all.
+
+**Why a third class, not `@collection` on `JobDto` or `Job`.** `@freezed` generates an abstract class whose real implementation (`_Job`) has a private, generated constructor and exclusively `final` fields — there is no way for external code (including Isar's generator) to construct a bare instance and assign fields onto it after the fact, which is exactly what Isar's generated deserializer needs to do. `@collection`, conversely, requires a plain class with mutable, directly-assignable fields and a default constructor it can call itself. These two requirements are mutually exclusive on the same class, so a fourth, dedicated schema class (`JobCache`) is the only way to satisfy Isar's storage-layer constraints without breaking `Job`'s immutability guarantees.
+
+### QUESTION 2 — Isar's type limitations and your conversion strategy
+
+**Enum handling.** Our `Job` model doesn't currently use a native Dart `enum` for `employmentType` — it's deliberately modeled as a validated `String` with a fixed whitelist (`_validEmploymentTypes`) and a manual fallback (`Job._validateEmploymentType`), which collapses anything unrecognized into `'Unknown'` rather than throwing. This is functionally the same problem the question describes, just solved a layer earlier: rather than storing a Dart enum in Isar and mapping the stored index/name back to an enum member on read (Isar's usual approach via `@enumerated`, which persists the enum's `.name` as a `String` and requires a reverse lookup on deserialization), our schema (`JobCache.employmentType`) stores the already-validated `String` directly, and `_jobFromCache` simply passes it straight back into `Job(...)`. If we did introduce a genuine Dart enum in a future revision, the equivalent strategy would be: annotate the field `@enumerated`, store the enum's name as a string, and on read, look it up against `EnumType.values` with a `.firstWhere(..., orElse: () => EnumType.unknown)` fallback — never a bare `.firstWhere` with no `orElse`, since a stored value from an older app version (before an enum case existed, or after one was renamed/removed) must never crash the read path. A fallback is required, not optional, because the on-device cache can easily grow stale relative to the currently-installed app code — the write happened under one version's enum definition, the read happens under a possibly-different one — and a corrupted single cached record throwing an uncaught error would be a far worse failure mode than silently degrading that one record to an "Unknown" sentinel.
+
+**DateTime handling.** Isar natively supports `DateTime` fields and internally normalizes them to UTC before writing to disk, converting back to local time on read — the `isUtc`/`isLocal` distinction is preserved as part of the type itself, not left for application code to track separately. The risk with the alternative — storing a raw epoch-millisecond `int` — is that an `int` carries no self-describing timezone context at all; it's just a number. The specific failure scenario: suppose a `closingDate` is constructed once via a *local* `DateTime` (e.g., `DateTime(2026, 8, 1)`, interpreted as midnight in whatever the device's timezone happened to be at write time), and its `millisecondsSinceEpoch` is cached as a bare int. If the device's timezone setting later changes — the user travels, or a DST transition occurs between the write and a subsequent read — reconstructing that int via `DateTime.fromMillisecondsSinceEpoch(epoch)` reinterprets it using the device's *current* offset, not the offset in effect when it was written. The result can silently shift the displayed date by an hour (DST) or more (travel across timezones) without any error or warning — the UI just quietly shows the wrong day. Isar's native `DateTime` field avoids this because the UTC/local conversion is handled consistently by the library at both the write and read boundary, rather than depending on an app-code convention that's easy to apply inconsistently across different call sites.
+
+### QUESTION 3 — Initialization order and the provider override pattern
+
+**`WidgetsFlutterBinding.ensureInitialized()`.** This call constructs and registers the singleton `WidgetsBinding` (which composes `GestureBinding`, `SchedulerBinding`, `ServicesBinding`, `PaintingBinding`, `SemanticsBinding`, and `RendererBinding`). Among other things, `ServicesBinding` is what sets up the platform-channel machinery — the `BinaryMessenger` that routes method calls between Dart and the underlying Android/iOS/Windows/etc. native code. Plugins like `path_provider`, `shared_preferences`, and Isar's native storage bindings all communicate through platform channels, so none of them have anywhere to route a call until this binding exists. Calling `getApplicationDocumentsDirectory()` before `ensureInitialized()` throws a `MissingPluginException`, with a message along the lines of `No implementation found for method getApplicationDocumentsDirectory on channel plugins.flutter.io/path_provider` — because the channel the plugin call would normally go out on was never registered, so the engine has no route to hand the invocation to.
+
+**Why placeholder providers throw instead of returning null/a default.** Throwing `UnimplementedError` fails loudly, immediately, and at the exact call site the first time the provider is read without an override — the stack trace points directly at the missing override, which is the fastest possible path to fixing the actual bug. Returning `null` would push the failure downstream to wherever that null eventually gets dereferenced, which could be several layers away from the real cause and would surface as a vague `NoSuchMethodError` instead of a clear "you forgot to override this" message. Returning a plausible-looking default (e.g., a fresh in-memory `SharedPreferences`/`Isar` instance) is worse still — the app would appear to run correctly in testing, with no crash at all, while silently never persisting anything, which is precisely the failure mode this whole assignment exists to prevent, and it would only be discovered much later, likely by a confused user rather than a failing test.
+
+Regarding override timing: `overrideWithValue` takes effect the moment the `ProviderContainer` backing the `ProviderScope` is constructed — in `main()`, `ProviderScope(overrides: [...], child: MyApp())` builds that container with the override list already applied before `runApp()` even hands control to the widget tree. So yes — if some provider's `build()` calls `ref.watch(isarProvider)` synchronously, the override is already visible at that moment, because the override table is populated at container-creation time, strictly before any widget (and therefore any provider read triggered by that widget tree) gets a chance to execute.
+
+**Why not a lazy `FutureProvider<Isar>` instead.** First, it would force every single consumer of `Isar` — not just the one place `Isar.open()` actually happens — to unwrap an `AsyncValue<Isar>` (handling loading/error/data) even though opening only needs to happen once, at startup; that's needless boilerplate spreading an async concern throughout the app for something that's conceptually a one-time setup step. Second, and specifically a runtime-only failure: with the eager pattern, if `Isar.open()` fails (corrupted database file, disk full, schema migration error), that failure happens in one predictable place — `main()`, before `runApp()` — and is immediately visible on every single app launch. With a lazy `FutureProvider`, the same failure would only manifest whenever some widget first happens to read that provider, which could be deep in the navigation stack, at an unpredictable and possibly much later point in the user's session — turning a guaranteed, easy-to-catch startup precondition into a rare, timing-dependent, hard-to-reproduce runtime bug.
+
+### QUESTION 4 — The cache-then-network contract with Riverpod's state machine
+
+**The three state transitions.**
+
+1. **`AsyncLoading()` → `AsyncData(cachedJobs)`** — caused by the line `state = AsyncData(cachedJobs);` (only reached when `getCachedJobs()` returned a non-empty list). This triggers a rebuild of everything watching `jobsProvider` — `filteredJobsProvider` recomputes off the new cached list, and the jobs screen's `.when()` switches from its `loading` arm (`CircularProgressIndicator`) to its `data` arm (the `ListView`/`GridView`), now showing the cached jobs.
+2. **`AsyncData(cachedJobs)` → `AsyncData(freshJobs)`** — caused by `build()` completing and returning `data` from the `Success` branch of the `switch`. This is a second, distinct rebuild: the screen never returns to the spinner (it's already showing the `data` arm from transition 1), it just re-renders the same `ListView`/`GridView` with the fresh server data replacing the cached data.
+3. **`AsyncLoading()` → `AsyncError(exception)`** — the alternate path, reached only when the cache was empty (nothing was assigned in transition 1) *and* the network call fails, so `build()` throws inside the `Failure` branch. This triggers a rebuild into the `.when()`'s `error` arm — the "Could not load jobs" message and retry button — since there was never any cached or fresh data to fall back on. (Contrast: if the cache *was* non-empty and the network call then fails, there is no third transition at all — the `Failure` branch returns the already-cached list, `build()` settles on the same value it already emitted in transition 1, and the screen shows no visible change whatsoever.)
+
+**What would happen if the notifier threw regardless of a warm cache.** `filteredJobsProvider` derives its value via `jobsAsync.whenData(...)` — `whenData` only transforms the `data` case; `loading` and `error` states pass through completely untouched. So if `JobsNotifier` threw on every network failure (no cache fallback), `filteredJobsProvider` would resolve to `AsyncError(exception)` as well, and the jobs screen's `.when()` would render its `error` arm — replacing a perfectly good, already-visible cached list with the "Could not load jobs" message and a retry button. That would be a real regression: the user had working (if slightly stale) data on screen, and a transient network hiccup would yank it away and show an error instead. Throwing would be the *more* correct choice only in the one case already implemented: when the cache is empty and the network genuinely fails — there, an error is the only honest thing to show, since there's nothing else to offer.
+
+**`isOfflineProvider`'s state at first render, on a cold boot, while already offline.** Since `connectivity_plus`'s stream only emits on a *change* in connectivity — never an initial reading on subscription — `connectivityStreamProvider` starts in `AsyncLoading()` and, critically, if the device was already offline before the app launched (no transition occurs after subscribing), that stream may never emit at all until some future connectivity *change* happens (e.g., toggling airplane mode off and back on). `isOfflineProvider`'s `.when()` returns `false` for the `loading` arm, so at the very first render — and potentially for as long as the device's connectivity state doesn't change again — `isOfflineProvider` evaluates to `false`. The practical effect: on a cold boot while already offline, the user sees the cached job list (correctly, via the cache-then-network path) but with **no offline banner**, since the banner is gated on `isOfflineProvider` being `true`. This is a genuine limitation of the current design worth being upfront about, rather than a scenario it actually handles.
+
+## Assignment-3.2 — Coverage Analysis
+**Date:** 2026-07-27
+
+Coverage data below is read directly from `coverage/lcov.info`, generated
+by `flutter test --coverage` (widget + unit tests only — the Patrol
+integration test in `integration_test/` is not included in this run, per
+its own coverage instrumentation requirements).
+
+### Coverage percentages
+
+| File | Lines Found (LF) | Lines Hit (LH) | Coverage |
+|---|---|---|---|
+| `lib/providers/jobs_notifier.dart` | 12 | 11 | **91.7%** |
+| `lib/providers/job_providers.dart` (`filteredJobsProvider`) | 7 | 7 | **100%** |
+| `lib/widgets/job_card.dart` | 45 | 36 | **80.0%** |
+| `lib/screens/apply_screen.dart` | 51 | 38 | **74.5%** |
+
+### Why each file sits where it does
+
+**`jobs_notifier.dart` — 91.7%.** Only one line (line 22) shows `DA:22,0`
+(zero executions) while every surrounding line is hit at least once.
+This is the kind of narrow gap mocktail-based unit tests (Parts 3–4) are
+supposed to close: the mocktail tests stub `JobsRepository.getJobs()`
+with `when()` and can force either a `Success` or a `Failure` result on
+demand, so a single uncovered line here almost certainly means one
+specific branch — most likely the `Failure` → thrown-exception path, or
+one arm of a conditional — wasn't asserted against with `verify()`. This
+is the cheapest possible gap to close: a single additional mocktail test
+case that stubs the repository to return `Failure` and asserts the
+notifier's resulting `AsyncError` state should bring this file to 100%.
+
+**`job_providers.dart` — 100%.** Every line in `filteredJobsProvider`
+was executed at least once. This makes sense given the widget test suite
+(`test/widget_test.dart`): the first test renders the full, unfiltered
+job list (exercising the `'All'` branch), and the second test taps the
+`Remote` filter chip (exercising the `'Remote'` branch and, by process of
+elimination given four fake jobs of mixed types, the `switch`'s default
+`employmentType`-matching arm as well). One caveat: **line** coverage is
+not **branch** coverage — the `switch` expression's three case arms sit
+on very few physical lines, so 100% line coverage here doesn't
+guarantee every individual `case` was independently exercised, only that
+every line containing them was reached at least once.
+
+**`job_card.dart` — 80.0%.** The uncovered block is concentrated around
+a conditional branch (`DA:98,0`–`DA:105,0`, plus `DA:117,0`–`DA:120,0`)
+that never executes with the fake data used in `test/widget_test.dart`.
+All four fake jobs in `_FakeJobsNotifier` are created with
+`closingDate: null`, so any code path in `JobCard` that only renders when
+a job *has* a closing date (e.g. a "Closes on ..." label) is
+structurally unreachable with the current fake dataset — not because the
+code is broken, but because no widget test supplies a job with a
+non-null `closingDate`. Closing this gap doesn't need Patrol or a new
+test layer — it needs one more entry in `_FakeJobsNotifier`'s hardcoded
+list with a real `closingDate` value.
+
+**`apply_screen.dart` — 74.5%.** This is the most structurally
+significant gap, and it splits cleanly along the same line the
+assignment's Question 3 draws between widget tests and Patrol.
+
+Uncovered lines fall into two groups:
+
+1. **The successful-submission branch inside `submit()`** — the lines
+   that only run when `formKey.currentState!.saveAndValidate()` returns
+   `true`: building the `values` map, the `debugPrint`, the
+   `ScaffoldMessenger.showSnackBar` call, and `Navigator.pop()`. The
+   coverage data shows `saveAndValidate()` itself *was* called (its own
+   line has hits), but every line inside the `if (isValid)` block has
+   zero — meaning every widget-test attempt to submit resulted in an
+   *invalid* form, and the success path never ran.
+
+2. **The business-rule bodies of three custom field validators**: the
+   non-negative-number check inside `years_experience`'s validator, the
+   past-date check inside `start_date`'s validator, and the
+   must-be-checked check inside the `terms` checkbox's validator. All
+   three sit behind `FormBuilderValidators.compose([required(), ...])`
+   (or an equivalent required check), which short-circuits — if the
+   field is left empty, `required()` fails first and the custom closure
+   after it never runs at all.
+
+Both groups trace back to the same root cause: **no widget test ever
+successfully sets the `start_date` field**, because doing so means
+tapping into a real `FormBuilderDateTimePicker`/`showDatePicker` calendar
+grid and selecting a specific day cell — exactly the interaction Question
+3 identifies as unreliable in a headless widget-test engine, since
+`tester.tap()` can't reliably target a day cell across different screen
+sizes, calendar layouts, and current dates without either the real
+platform rendering a Patrol test runs against, or fragile hardcoded
+coordinates that break the moment the current date rolls into a
+different calendar layout. Without a real date ever entered, the form
+can never fully validate, `submit()`'s success branch can never run, and
+the two other business-rule validators downstream of it never get
+exercised either.
+
+This is precisely the boundary the test pyramid is supposed to enforce,
+not paper over: the **Patrol integration test** (Part 7) is what
+actually drives a real date-picker selection against the compiled app
+and confirms `ApplyScreen`'s full valid-submission flow end-to-end,
+including the `'Application submitted!'` `SnackBar`. Widget tests are
+the right tool for asserting `ApplyScreen`'s static structure, field
+labels, and validation-error *messages* in isolation; they are the wrong
+tool for asserting the date picker's actual selection behavior, and this
+coverage gap is the expected, correct division of labor between the two
+layers — not a deficiency to be closed by writing more widget tests.
