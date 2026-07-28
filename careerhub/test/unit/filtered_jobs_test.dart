@@ -1,7 +1,6 @@
 import 'package:careerhub/models/job.dart';
 import 'package:careerhub/providers/filter_notifier.dart';
 import 'package:careerhub/providers/job_providers.dart';
-import 'package:careerhub/providers/jobs_notifier.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
