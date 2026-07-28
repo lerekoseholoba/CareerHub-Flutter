@@ -43,18 +43,31 @@ class ApplicationStatusBadge extends StatelessWidget {
         ),
     };
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Text(
-        status.displayLabel,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: foreground,
-              fontWeight: FontWeight.bold,
-            ),
+    // The badge already shows status.displayLabel as visible text, but
+    // Part 8.2 requires an explicit semanticsLabel stating the status
+    // name regardless — this makes the accessible name a guaranteed,
+    // literal statement of the status ("Rejected", not just a colour a
+    // screen-reader user can't perceive), rather than depending on the
+    // inner Text's own implicit semantics being read as expected. Wrapping
+    // it in ExcludeSemantics stops the inner Text from also being
+    // announced, so a screen reader states the label once, not twice.
+    return Semantics(
+      label: status.displayLabel,
+      child: ExcludeSemantics(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Text(
+            status.displayLabel,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: foreground,
+                  fontWeight: FontWeight.bold,
+                ),
+          ),
+        ),
       ),
     );
   }

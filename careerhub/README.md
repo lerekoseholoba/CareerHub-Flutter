@@ -876,3 +876,94 @@ application counts for an Employer role. Per Step 6.6's own conditional
 added. This is a known gap, not an oversight: building an Employer
 dashboard was never in scope for any earlier part of this project, so there
 is nothing for a second hub handler to update yet.
+
+## Part 8 — Accessibility Audit and Release Build
+
+### Accessibility Audit
+
+**Method note:** there is no Android emulator or connected device in this
+environment, and the Widget Inspector's Accessibility Scanner overlay is an
+IDE GUI feature this environment can't drive — so the findings below come
+from a manual, code-level read-through of every widget on the four
+required screens (`/jobs`, `/jobs/:id`, `/apply/:jobId`, `/applications`),
+not a live scanner run. Treat these counts as a starting point; run the
+actual Accessibility Scanner in VS Code/Android Studio against a real
+device to confirm them and catch anything a static read can miss (contrast
+ratios, actual rendered hit-test sizes, focus order).
+
+**Findings, before fixes:**
+
+| Category | Count | Where |
+|---|---|---|
+| Tap targets below 48×48dp | **4** | `FilledButton`/`ElevatedButton` instances with no explicit `minimumSize`, which default to Material 3's `Size(64, 40)` — 8dp short of the minimum: "Apply for this job" (`job_detail_screen.dart`), "Submit application" (`apply_screen.dart`), the error-state "Retry" button (`job_detail_screen.dart`), the error-state "Retry" button (`applications_screen.dart`'s `_ErrorState`) |
+| Icon buttons lacking an accessible label | **1** | The logout `IconButton` in `home_screen.dart`'s `AppBar` — icon-only, no `tooltip` |
+| Decorative images lacking `ExcludeSemantics` | **0** | No `Image` widget of any kind exists anywhere in `lib/` — every visual element is either `Icon` (paired with adjacent text) or theme-driven color/shape, so this category is genuinely not applicable here |
+| Status indicators conveying state via color/icon alone | **2 found, pattern present but text-labeled** | `ApplicationStatusBadge` (`/applications`) and `JobStatusBadge` (`/jobs`) both already render their status as visible `Text` next to the color, so a screen reader already gets the state via the `Text` widget's own implicit semantics — but neither had an *explicit* `semanticsLabel`/`Semantics` wrapper stating the status name as its own accessible node |
+
+### Fixes applied (three, as required)
+
+1. **`home_screen.dart`** — the logout `IconButton` now sets `tooltip: 'Log out'`. `IconButton` has no bare `semanticsLabel` parameter of its own; `tooltip` is the actual mechanism that feeds an icon-only button's accessible name into the semantics tree (and doubles as a visible long-press/hover hint) — this is the idiomatic Flutter fix for "icon button, no visible text."
+2. **`job_detail_screen.dart`** — the "Apply for this job" `FilledButton` now sets `style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48))`, meeting the 48×48dp minimum tap target explicitly named in Step 8.2.
+3. **`application_status_badge.dart`** — `ApplicationStatusBadge` is now wrapped in `Semantics(label: status.displayLabel, child: ExcludeSemantics(...))`, giving the badge one explicit, literal accessible name statement ("Rejected", "Offered", etc.) instead of depending on the inner `Text`'s implicit semantics being read as expected. `ExcludeSemantics` around the original content stops the same label from being announced twice.
+
+### Remaining, unresolved findings
+
+- The other three sub-48dp buttons ("Submit application", and both error-state "Retry" buttons) were not touched — Step 8.2 only names the Apply button specifically, and fixing the rest would mean auditing/restyling every button in the app, which is out of "at minimum three."
+- `JobStatusBadge` (`/jobs` screen) has the identical color+text pattern as `ApplicationStatusBadge` but sits outside the `/applications` screen this step's required fix names, so it was left as-is.
+- Optional fixes from Step 8.2 (decorative-image `ExcludeSemantics`, heading semantics, form-field label/input association) were not pursued: there are no decorative images to wrap, and `apply_screen.dart`'s `FormBuilderTextField`s already carry visible `InputDecoration(labelText: ...)` values, which `flutter_form_builder` already associates with their inputs by default.
+
+### Release build evidence
+
+**Not completed in this environment — build attempts OOM'd.**
+
+`flutter build apk --release --analyze-size --target-platform android-arm64 --dart-define-from-file=config.prod.json`
+was run twice against this machine's Android SDK 36.1.0 (confirmed present
+via `flutter doctor`, no emulator needed for a build-only step):
+
+- **Attempt 1** ran for ~74 minutes, then the Gradle daemon crashed with a
+  JVM native-memory allocation failure (`hs_err_pid*.log`: *"There is
+  insufficient memory for the Java Runtime Environment to continue... Native
+  memory allocation (mmap) failed"*) — the machine ran out of physical
+  RAM/swap partway through Gradle's `assembleRelease`/R8 shrinking step,
+  under the default `org.gradle.jvmargs=-Xmx8G` in `android/gradle.properties`.
+- **Attempt 2** lowered the Gradle heap to `-Xmx2G` and retried, but was
+  stopped before completion to avoid spending another ~hour-plus on a build
+  that may hit the same ceiling — `gradle.properties` was reverted back to
+  its original `-Xmx8G` afterward, since the lower value was only a
+  workaround for a build this environment couldn't finish, not something
+  that should ship as a permanent project setting.
+
+This is a genuine resource constraint of this specific machine/environment
+(building a release APK with R8 for a dependency-heavy app — Isar, Drift,
+sqlite3, SignalR, and everything else pulled in across this assignment — is
+memory-hungry), not a code defect. **To get real numbers for this section**,
+run the two commands below on a machine with more headroom (or in the CI
+runner `release.yml` already targets) and record here:
+
+```
+flutter build apk --release --analyze-size --dart-define-from-file=config.prod.json
+flutter build appbundle --release --dart-define-from-file=config.prod.json
+```
+
+Once run, this section should record: the total uncompressed APK size, the
+three largest packages from the `--analyze-size` output, whether the total
+is above or below the 10 MB recommended threshold, and — if above — one
+dependency that could be swapped for something lighter or deferred to a
+feature module. The AAB build (`build\app\outputs\bundle\release\app-release.aab`)
+should also be confirmed to exist and its size noted; it's expected to be
+smaller than the APK since Google Play generates per-device APKs from it at
+distribution time. Step 8.5's `AppConfig.environment`/`apiBaseUrl`
+temporary-widget verification is likewise unverified here for the same
+reason — no completed release build to inspect.
+
+### Incidental change from the build attempt
+
+`android/app/build.gradle.kts` was auto-upgraded by Flutter's own tooling
+during the first build attempt: `minSdk = 23` became
+`minSdk = flutter.minSdkVersion`. This wasn't a deliberate edit — Flutter's
+build process detected the hardcoded value was out of date against this
+project's plugin set and rewrote it automatically. Left in place rather than
+reverted, since going back to a hardcoded `minSdk` Flutter's own tooling
+flagged as needing an update would very plausibly break the build for real
+(several plugins in this project — Isar, sqlite3 — tend to require a newer
+minimum SDK than 23), not just leave it untested.

@@ -121,6 +121,17 @@ class JobDetailScreen extends ConsumerWidget {
 
                 const SizedBox(height: 24),
                 FilledButton(
+                  // Material 3's default FilledButton minimumSize is
+                  // Size(64, 40) — an 8dp shortfall against the 48x48dp
+                  // minimum accessible tap target. This is the one button
+                  // Part 8.2 explicitly names, so it gets an explicit
+                  // minimumSize override; other buttons across the app
+                  // share the same default-height gap and are recorded as
+                  // unresolved findings in the Accessibility Audit section
+                  // rather than fixed here (see README).
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
                   onPressed: () => context.push('/jobs/$jobId/apply'),
                   child: const Text('Apply for this job'),
                 ),
