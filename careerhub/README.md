@@ -747,3 +747,77 @@ files above, but `flutter analyze` and `flutter test` were not run
 locally as part of this step — verify both commands pass on your own
 machine (or confirm the workflow run in the Actions tab) before
 considering Step 3.4 complete.
+
+## Part 4 — HTTP Status Code Handling
+
+### 4.1 audit — what each catch block returned before this change
+
+Both `JobsRepository.getJobs()` and (the then-nonexistent)
+`ApplicationsRepository` submission path shared the same generic pattern: a
+private `_messageForDioException` that branched only on `DioException.type`
+(timeout / bad response / cancel / connection error / bad certificate /
+unknown), never on the actual HTTP status code, and every non-2xx response —
+401, 404, 409, 422, 503, anything — fell through to the same one-size-fits-all
+`"The server returned an error (status $code)."`/`"An unexpected error occurred..."`
+text. `JobsRepository` had no `getJob(id)` method to audit (job detail is
+resolved client-side from the already-loaded `jobsProvider` list, not a
+second network call), and `ApplicationsRepository` had no `submitApplication()`
+method at all yet — `ApplyScreen`'s "submit" flow only ever `debugPrint`s the
+form values today (see the WebSocket section below for why this matters for
+Part 6 too). Both were exactly the kind of generic, code-blind handling this
+part exists to replace.
+
+### 4.2/4.3 — the new mapping
+
+`JobsRepository._failureForException` (used by `getJobs()`) and
+`ApplicationsRepository._failureForException` (used by
+`fetchAndCacheApplications()` and the newly-added `submitApplication()`) both
+now branch on the actual status code first, falling back to
+`DioException.type` only when there's no response to read a status code from:
+
+| Status | Repository | Message |
+|---|---|---|
+| `null` + `connectionError` | both | "Could not reach the server. Check your internet connection." |
+| `null` + `connectionTimeout`/`sendTimeout`/`receiveTimeout` | both | "The connection timed out. Please try again." |
+| `400` | applications | "This submission contains invalid data." |
+| `401` | both | "Your session has expired. Please log in again." (`statusCode: 401`) |
+| `404` | jobs | "No jobs were found." |
+| `409` | applications | **"You have already applied for this position."** |
+| `422` | applications | "This listing is no longer accepting applications." |
+| `503` | both | "The server is temporarily unavailable. Please try again shortly." |
+| any other non-null code | both | "The server returned an error (status {code})." |
+
+Every other status code (and the `DioExceptionType.cancel`/`badCertificate`/
+`unknown` cases) still falls back to the original generic
+`_messageForDioException` text — so the change is additive: specific codes
+that matter for user-facing recovery got specific messages, everything else
+kept its previous generic-but-still-informative fallback.
+
+### 4.4 — 409 verification
+
+**Not verified against a live backend in this environment** — there is no
+running CareerHub API instance reachable here to actually apply twice to the
+same job and observe the response. Before considering this step complete:
+run the app against your real API, apply to a job, then tap **Apply for this
+job** on that same job's detail screen again, and confirm the message shown
+is *"You have already applied for this position."*, not the generic
+fallback. If your API returns something other than `409` for a duplicate
+application (e.g. `400` with a body message, or silently allows a second
+application), that's a real API-side gap: the fix needed is for the API to
+return `409 Conflict` specifically for "applicant has already applied to
+this job listing" so the Flutter-side mapping added in this part has a
+status code to key off — right now, anything other than a literal `409`
+response falls through to the generic "invalid data" (`400`) or "unexpected
+error" message instead of the duplicate-specific one, since Dio has no way
+to distinguish "duplicate application" from any other validation failure
+without a distinct status code (or a documented error body shape) from the
+API to check against.
+
+Separately: `submitApplication()` itself is not yet called from anywhere in
+the app — `ApplyScreen`'s submit handler still only `debugPrint`s the form
+values (a pre-existing gap noted during the earlier merge review, not
+introduced by this part). Wiring `ApplyScreen` to actually call
+`submitApplication()` is a prerequisite for observing any of Part 4.3's
+submission-side messages (`400`/`409`/`422`) in the running app at all, and
+is out of this part's declared file scope (`jobs_repository.dart`,
+`applications_repository.dart` only).

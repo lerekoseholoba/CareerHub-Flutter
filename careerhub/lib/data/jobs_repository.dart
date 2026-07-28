@@ -90,10 +90,7 @@ class JobsRepository {
 
       return Success(jobs);
     } on DioException catch (e) {
-      return Failure(
-        _messageForDioException(e),
-        statusCode: e.response?.statusCode,
-      );
+      return _failureForException(e);
     } catch (e) {
       return Failure('Something went wrong while loading jobs: $e');
     }
@@ -136,6 +133,45 @@ class JobsRepository {
       employmentType: cache.employmentType,
       isOpen: cache.isOpen,
     );
+  }
+
+  /// Maps a [DioException] to a specific, user-facing [Failure]. A `null`
+  /// status code means Dio never got a response to read one from, so
+  /// that case is disambiguated by [DioException.type] instead — a
+  /// connection error (no route to the host at all) reads differently to
+  /// a user than a timeout (the host was reached but didn't respond in
+  /// time), even though both surface as a null status code.
+  Failure<List<Job>> _failureForException(DioException e) {
+    final statusCode = e.response?.statusCode;
+
+    if (statusCode == null) {
+      return switch (e.type) {
+        DioExceptionType.connectionError => const Failure(
+            'Could not reach the server. Check your internet connection.',
+          ),
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.sendTimeout ||
+        DioExceptionType.receiveTimeout =>
+          const Failure('The connection timed out. Please try again.'),
+        _ => Failure(_messageForDioException(e)),
+      };
+    }
+
+    return switch (statusCode) {
+      401 => const Failure(
+          'Your session has expired. Please log in again.',
+          statusCode: 401,
+        ),
+      404 => const Failure('No jobs were found.', statusCode: 404),
+      503 => const Failure(
+          'The server is temporarily unavailable. Please try again shortly.',
+          statusCode: 503,
+        ),
+      _ => Failure(
+          'The server returned an error (status $statusCode).',
+          statusCode: statusCode,
+        ),
+    };
   }
 
   String _messageForDioException(DioException e) {

@@ -62,13 +62,106 @@ class ApplicationsRepository {
 
       return Success(applications);
     } on DioException catch (e) {
-      return Failure(
-        _messageForDioException(e),
-        statusCode: e.response?.statusCode,
-      );
+      return _failureForException<List<Application>>(e);
     } catch (e) {
       return Failure('Something went wrong while loading applications: $e');
     }
+  }
+
+  /// Submits a new application for [jobId] and returns the created
+  /// [Application] on success.
+  ///
+  /// ASSUMPTION: the endpoint and request/response shape below are not
+  /// confirmed against the live API — no submission call existed in this
+  /// codebase before this method, since ApplyScreen currently only
+  /// debug-prints its form values (a known, separately-tracked gap; see
+  /// README). Confirm the route, field names, and response shape against
+  /// Scalar before wiring ApplyScreen to call this.
+  Future<ApiResult<Application>> submitApplication({
+    required String jobId,
+    required String fullName,
+    required String email,
+    required String coverLetter,
+    required int yearsExperience,
+    required DateTime startDate,
+    String? portfolioUrl,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/api/v1/applications',
+        data: {
+          'jobListingId': jobId,
+          'fullName': fullName,
+          'email': email,
+          'coverLetter': coverLetter,
+          'yearsExperience': yearsExperience,
+          'startDate': startDate.toIso8601String(),
+          if (portfolioUrl != null && portfolioUrl.isNotEmpty)
+            'portfolioUrl': portfolioUrl,
+        },
+      );
+
+      final dto =
+          ApplicationDto.fromJson(response.data as Map<String, dynamic>);
+
+      return Success(Application.fromDto(dto));
+    } on DioException catch (e) {
+      return _failureForException<Application>(e);
+    } catch (e) {
+      return Failure('Something went wrong while submitting your application: $e');
+    }
+  }
+
+  /// Maps a [DioException] to a specific, user-facing [Failure] based on
+  /// its status code (or, if there's no response at all, its
+  /// [DioException.type]) — shared between [fetchAndCacheApplications]
+  /// and [submitApplication], since a null status code means the same
+  /// thing (no response was ever received) regardless of which request
+  /// failed, and 401/503 apply to both. 400/409/422 only ever occur on
+  /// [submitApplication] in practice, but mapping them here too rather
+  /// than in a second, near-duplicate helper costs nothing.
+  Failure<T> _failureForException<T>(DioException e) {
+    final statusCode = e.response?.statusCode;
+
+    if (statusCode == null) {
+      return switch (e.type) {
+        DioExceptionType.connectionError => Failure<T>(
+            'Could not reach the server. Check your internet connection.',
+          ),
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.sendTimeout ||
+        DioExceptionType.receiveTimeout =>
+          Failure<T>('The connection timed out. Please try again.'),
+        _ => Failure<T>(_messageForDioException(e)),
+      };
+    }
+
+    return switch (statusCode) {
+      400 => Failure<T>(
+          'This submission contains invalid data.',
+          statusCode: 400,
+        ),
+      401 => Failure<T>(
+          'Your session has expired. Please log in again.',
+          statusCode: 401,
+        ),
+      409 => Failure<T>(
+          'You have already applied for this position.',
+          statusCode: 409,
+        ),
+      422 => Failure<T>(
+          'This listing is no longer accepting applications.',
+          statusCode: 422,
+        ),
+      503 => Failure<T>(
+          'The server is temporarily unavailable. Please try again shortly.',
+          statusCode: 503,
+        ),
+      _ => Failure<T>(
+          'The server returned an error (status $statusCode).',
+          statusCode: statusCode,
+        ),
+    };
   }
 
   String _messageForDioException(DioException e) {
