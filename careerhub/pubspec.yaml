@@ -31,6 +31,11 @@ dependencies:
   drift: ^2.31.0
   sqlite3_flutter_libs: ^0.6.0+eol
   path: ^1.9.0
+  # Assignment text specifies signalr_netcore: ^2.1.0 — that version has
+  # never been published (pub.dev's history goes 1.4.2, 1.4.3, 1.4.4, no
+  # 2.x at all). Using the actual latest, ^1.4.4, instead; ^2.1.0 would
+  # fail `flutter pub get` outright with "version solving failed".
+  signalr_netcore: ^1.4.4
 
 dev_dependencies:
   build_runner: ^2.15.1

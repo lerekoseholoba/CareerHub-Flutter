@@ -821,3 +821,58 @@ introduced by this part). Wiring `ApplyScreen` to actually call
 submission-side messages (`400`/`409`/`422`) in the running app at all, and
 is out of this part's declared file scope (`jobs_repository.dart`,
 `applications_repository.dart` only).
+
+## Part 6 — WebSocket Real-Time Updates
+
+### Dependency version correction
+
+The assignment text specifies `signalr_netcore: ^2.1.0`. That version does
+not exist — `pub.dev`'s full published-version history for this package
+goes `1.4.2 → 1.4.3 → 1.4.4`, with no `2.x` release ever published. Adding
+`^2.1.0` verbatim would fail `flutter pub get` immediately with a "version
+solving failed" error, so `pubspec.yaml` uses `^1.4.4` (the actual latest)
+instead, with a comment at the dependency explaining the substitution.
+
+### Connection details
+
+- **URL:** `AppConfig.apiBaseUrl + '/hubs/applications'` — reuses the same
+  `AppConfig.apiBaseUrl` that `jobsRepository`/`applicationsRepository`'s
+  Dio instances use, so the hub always points at whichever environment
+  (`config.dev.json`/`config.prod.json`) the app was built with.
+- **Event name:** `'ApplicationStatusUpdated'` — registered via
+  `HubConnection.on(...)` before `start()` is called, per the required
+  handler-registration order in `ApplicationHubService.connect()`.
+- **Reconnection:** `.withAutomaticReconnect()` on the `HubConnectionBuilder`
+  — this is what resolves the offline-tunnel scenario from Part 1's
+  Question 3: the client detects a dropped socket, retries with backoff,
+  and transparently re-establishes the connection once connectivity
+  returns, with no user action needed.
+
+### Which outcome was observed
+
+**Neither outcome was observed in this environment** — there is no running
+CareerHub API instance reachable here to actually attempt the SignalR
+handshake against. `ApplicationHubService.connect()`'s `start()` call is
+wrapped in the required try/catch specifically so that, whichever outcome
+occurs on your machine, it degrades gracefully rather than crashing the
+`/applications` screen:
+
+- If the hub is configured on the API side, the terminal should show
+  `ApplicationHubService: connected to {apiBaseUrl}/hubs/applications`.
+- If it isn't yet, the terminal should show
+  `ApplicationHubService: connection failed: {error}` followed by
+  `ApplicationHubService: real-time updates are unavailable — falling back to manual refresh.`
+
+Run the app against your real API and record which of the two you actually
+see here.
+
+### Employer dashboard (Step 6.6)
+
+**Not applicable — no Employer dashboard screen exists in this app.**
+There is no `/dashboard` route, and no screen anywhere in `lib/` that shows
+application counts for an Employer role. Per Step 6.6's own conditional
+("required only if your app has a working Employer dashboard screen"), the
+`NewApplicationReceived` handler and its accompanying provider were not
+added. This is a known gap, not an oversight: building an Employer
+dashboard was never in scope for any earlier part of this project, so there
+is nothing for a second hub handler to update yet.

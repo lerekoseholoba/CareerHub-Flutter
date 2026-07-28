@@ -7,12 +7,20 @@ import '../data/application_filter_notifier.dart';
 import '../models/application_status.dart';
 import '../widgets/application_card.dart';
 import '../widgets/offline_banner.dart';
+import '../../../providers/application_hub_provider.dart';
 
 class ApplicationsScreen extends ConsumerWidget {
   const ApplicationsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Keeps the SignalR hub connection alive for as long as this screen
+    // is watched, and invalidates filteredApplicationsProvider's upstream
+    // data the instant a server-side status change arrives — must be
+    // watched, not read, so the connection is torn down via ref.onDispose
+    // when the user navigates away from this screen entirely.
+    ref.watch(applicationHubProvider);
+
     // Watches the derived provider, not applicationsProvider directly —
     // per the last line of Part 4.3.
     final asyncApplications = ref.watch(filteredApplicationsProvider);
