@@ -505,6 +505,194 @@ layers — not a deficiency to be closed by writing more widget tests.
 
 # Assignment-3.3 — CareerHub: CI/CD Release Pipeline
 
+## Part 1 — Written Decisions
+
+### Question 1 — The asset-extraction risk in a `--dart-define` release pipeline
+
+**Tool:** `apktool` (or, in the simplest case, plain `unzip` — an APK/AAB is a
+zip archive, and its asset directory is not encrypted). Either one decompiles
+a shipped release build back into its component files in seconds, with no
+access to the app's source and no special privileges beyond having downloaded
+the public build.
+
+**The risk, specifically.** `--dart-define-from-file=config.prod.json` only
+*reads* that file at build time to populate `String.fromEnvironment`/
+`bool.fromEnvironment` compile-time constants that get baked directly into
+the Dart AOT snapshot — the JSON file itself is never copied anywhere in that
+path, and nothing in the shipped binary contains it verbatim. Declaring the
+same file under `pubspec.yaml`'s `flutter: assets:` list instead — an easy
+mistake for a future contributor to make "for convenience," since Flutter
+assets are the familiar way to bundle any other file — ships the literal
+file, byte-for-byte, inside `assets/flutter_assets/` in the public APK/AAB.
+`apktool` (or `unzip`) then extracts it in plain text from any downloaded
+copy of the app, no reverse engineering of compiled code required at all.
+
+**CareerHub scenario.** `config.prod.json` carries `API_BASE_URL` today, and
+will carry crash-reporting configuration once Part 7's commented-out
+`FirebaseCrashlytics`/Sentry call is wired up. If it were ever added to
+`assets:`, extracting it from a public release build would hand an attacker
+CareerHub's exact production API endpoint — enough to probe `/api/v1/*`
+routes directly, bypassing whatever assumptions the app's own request
+shaping makes about client behaviour — and, once Part 7 is filled in, a live
+crash-reporting DSN, which is usually not treated as secret by Firebase/Sentry
+themselves but is enough to flood that project's event quota with fabricated
+crash reports.
+
+**Downstream systems affected:** the production API server (direct,
+unthrottled-by-app-logic probing becomes trivial) and, once crash reporting
+is wired up, the Firebase Crashlytics/Sentry project backing it (event-quota
+abuse from a leaked DSN).
+
+**CI safeguard already in place.** `config.dev.json` and `config.prod.json`
+are both listed in `.gitignore` and are written fresh from GitHub secrets by
+`release.yml` at build time — they never touch git history, so they can't
+leak via `git clone` or a GitHub code search.
+
+**What `.gitignore` doesn't cover, and the additional prevention step.**
+`.gitignore` only stops the file from being *committed* — it does nothing to
+stop a developer from later adding a `config.prod.json` entry under
+`flutter: assets:` in `pubspec.yaml`, at which point the release workflow
+would happily bundle real production secrets into a public download without
+the file ever appearing in git history at all. The additional safeguard:
+a CI step in `release.yml`, run before the build step, that greps
+`pubspec.yaml`'s `assets:` block for `config.dev.json`/`config.prod.json`
+and fails the job immediately if either is found — turning an easy-to-miss
+code-review oversight into a hard CI failure the moment someone makes that
+mistake, instead of relying on someone thinking to run `apktool` against an
+already-shipped release build to catch it after the fact.
+
+### Question 2 — Status code → message → navigation mapping
+
+| Status | Message shown | Navigation / UI action | User-recoverable? |
+|---|---|---|---|
+| `null` + `DioExceptionType.connectionError` | "Could not reach the server. Check your internet connection." | Stay on screen, show retry | Yes — reconnect, retry |
+| `null` + `DioExceptionType.connectionTimeout` / `receiveTimeout` | "The connection timed out. Please try again." | Stay on screen, show retry | Yes — likely transient, retry |
+| `400` | "This submission contains invalid data." | Stay on the form, surface inline | Yes — correct the form fields and resubmit |
+| `401` | "Your session has expired. Please log in again." | Auto-redirect to `/login` (Part 5) | Yes — but by re-authenticating, not by retrying the same request |
+| `403` | "You don't have permission to do that." | Stay on screen, no retry offered | No — retrying as the same account changes nothing |
+| `404` | "No jobs were found." | Stay on screen, render as an empty state, not an error banner | N/A — not a failure so much as an empty result |
+| `409` | "You have already applied for this position." | Stay on screen, disable/hide Apply | No — the conflict is a true, current state, not something a retry resolves |
+| `422` | "This listing is no longer accepting applications." | Stay on screen, disable the form | No — the listing's state changed server-side |
+| `503` | "The server is temporarily unavailable. Please try again shortly." | Stay on screen, show retry | Yes — transient server-side outage |
+| other non-null | "Something went wrong (status {code})." | Stay on screen, generic retry | Depends on the code |
+
+**Recoverability categorisation.** Two genuinely different buckets, not one
+sliding scale: *"the same request will likely succeed if retried"*
+(`null`+connection error, `null`+timeout, `503` — nothing about the request
+itself was wrong, the network or server was just unavailable a moment ago)
+versus *"retrying the identical request changes nothing"* (`400`, `403`,
+`409`, `422` — the request itself, the account's permissions, or the
+resource's server-side state is the actual problem, and no amount of
+retrying fixes any of those). `401` sits in its own third bucket: not
+recoverable by retrying the same request, but recoverable by a *different*
+action — re-authenticating — which is exactly why it gets a navigation
+action (redirect to `/login`) instead of a retry button.
+
+**Why `null` statusCode isn't one case.** A `null` `statusCode` means Dio
+never got a response to read a status code *from* — but that collapses two
+distinguishable failures that `DioException.type` still tells apart:
+`DioExceptionType.connectionError` (no route to the host at all — DNS
+failure, airplane mode, no network interface up) versus
+`DioExceptionType.connectionTimeout`/`receiveTimeout` (the host was reached,
+but didn't respond in time — a slow network or an overloaded server).
+Collapsing both into one generic "network error" message loses information
+a user could actually act on: "check your connection" only makes sense for
+the first case, while the second is better read as "try again in a moment."
+
+### Question 3 — Real-time updates: polling vs. push notifications vs. WebSocket
+
+| Approach | Battery | Bandwidth | Latency |
+|---|---|---|---|
+| **Polling** (e.g. `Timer.periodic` re-fetching every 30s) | Poor — wakes the network stack on a fixed schedule regardless of whether anything changed | Poor — re-fetches and re-parses the *entire* applications list every interval, even when nothing changed | Bounded by the poll interval; tightening it to cut latency directly worsens battery and bandwidth, so the three properties fight each other |
+| **Push notifications** (FCM data message → app wakes → fetch) | Best — rides the OS's single, always-on push channel shared by every app on the device, so CareerHub adds no incremental persistent connection | Good — nothing sent until there's a real update | Good once woken, but the payload is typically just a signal — the app still has to make a follow-up HTTP fetch to get the actual data, and this requires standing up an entire FCM backend integration (device-token registration, server-side push-sending logic) that doesn't exist in this project yet |
+| **WebSocket / SignalR** (chosen) | Worse than push (an app-owned persistent socket, not a shared OS channel) but far better than polling — no bytes move at all while nothing is happening, versus polling's fixed-interval re-fetch regardless of change | Best for "notice a change" — the server pushes only on a real state change, no wasted "nothing changed" round trips | Best — sub-second, the server pushes the instant `ApplicationStatusUpdated` fires server-side, with no polling-interval floor and no dependence on a third-party push service's delivery latency |
+
+**Chosen approach and deciding factor:** SignalR over a WebSocket
+(`signalr_netcore`). The deciding factor is that the assignment's own
+backend already exposes a SignalR hub at `/hubs/applications` — meaning the
+backend-side investment this needs (a hub) is already the given direction,
+versus push notifications which would additionally require FCM device-token
+infrastructure that doesn't exist anywhere in this project. The
+`/applications` screen is also the one place in the app where "did this
+change while I'm looking at it" genuinely matters in near-real-time (an
+Employer updating an application's status while the JobSeeker has the screen
+open) — polling's interval floor is a bad fit for that specific UX, and push
+notifications would still need a companion fetch to get the actual updated
+data anyway. The hub connection is scoped to the `/applications` screen's
+own provider lifetime (`ref.onDispose` → `disconnect()`), so its battery
+cost only applies while the one screen where real-time value exists is
+actually open — not as a permanently backgrounded connection.
+
+**The offline tunnel scenario.** A JobSeeker has `/applications` open on a
+train that enters a tunnel — connectivity drops mid-session, then returns a
+minute later. Without reconnection handling, the `HubConnection` would
+silently die the moment the socket closes, and the screen would never
+receive another real-time update for the rest of that session, even after
+connectivity returns — with nothing visibly telling the user that real-time
+updates have quietly stopped working. The fix is `.withAutomaticReconnect()`
+on the `HubConnectionBuilder` in `ApplicationHubService` (Part 6.2): it
+detects the dropped connection, retries with backoff, and transparently
+re-establishes the hub connection once connectivity returns — with no user
+action and no need to leave and re-enter the `/applications` screen to
+"reset" it.
+
+### Question 4 — Two different kinds of uncaught error, and why each needs its own hook
+
+**Flutter framework error example, specific to CareerHub.**
+`ApplicationsScreen`'s `switch` on `AsyncValue` has a branch —
+`AsyncError() when asyncApplications.hasValue => _ApplicationsList(applications: asyncApplications.value!)`
+— that force-unwraps `asyncApplications.value!` on the assumption `hasValue`
+guarantees it's non-null. If a future refactor changed that guard's
+condition without updating the unwrap (an easy one-line slip), the `!`
+would throw a null-check-operator error *during `build()`* — a Flutter
+framework error, caught by `FlutterError.onError`, not by
+`runZonedGuarded`'s zone handler, because it happens synchronously inside
+the widget framework's own build pass rather than inside an unmanaged
+`Future`.
+
+**Dart async error example, specific to CareerHub.**
+`ApplicationHubService.connect()`'s `HubConnection.start()` call is
+deliberately wrapped in try/catch per Part 6.2's own spec, precisely because
+starting a hub connection is exactly the kind of `Future` that can reject
+for reasons outside the app's control (hub not configured on the API side,
+network unavailable at connect time). If that try/catch were ever removed,
+or a future async call were added to `applicationHubProvider`'s body without
+a matching `await`+try/catch — remember it's a *plain* `Provider`, not an
+async one, per Part 6.3 — the resulting rejected `Future` would have no
+handler anywhere in the call chain. That's precisely the class of error
+`runZonedGuarded`'s second argument exists to catch: Dart's zone mechanism
+is the only thing that can observe a `Future` that rejects with genuinely no
+listener attached.
+
+**The dev vs. prod gate.** `_reportError` checks `AppConfig.isProduction`
+first. In dev, it `debugPrint`s the error (and the stack trace, if present)
+to the terminal and returns — no attempt to reach a real crash-reporting
+backend, since a local dev machine hitting Crashlytics/Sentry constantly
+from stale test data or a deliberately-triggered test error (Step 7.4) would
+pollute the real production error dashboard with noise that has nothing to
+do with an actual user's experience. In prod, the equivalent branch is left
+as a commented-out `// TODO: FirebaseCrashlytics.instance.recordError(error, stackTrace, fatal: true)`
+rather than actually wired up, since neither Firebase nor Sentry is
+configured in this project yet — calling an unconfigured SDK would itself
+throw, defeating the point of an error handler.
+
+**Why `AppConfig.isProduction` being a compile-time constant matters here.**
+`AppConfig.environment` is `String.fromEnvironment('ENVIRONMENT', defaultValue: 'dev')`,
+which can only be assigned to a `static const` — so `environment`, and the
+`isProduction` getter derived from it, are resolved once, at compile time,
+from whatever `--dart-define-from-file` was passed to that specific build.
+That's a correctness guarantee: a production build (built with
+`config.prod.json`) can never accidentally evaluate the dev branch at
+runtime, because the branch condition isn't a value any runtime state, stray
+CI-runner environment variable, or config-parsing bug could flip — it's
+baked into the compiled AOT snapshot before the app ever runs. It's also
+what makes it safe for the prod branch to stay commented out at all: if
+`isProduction` were instead read at runtime (e.g. from `SharedPreferences`),
+a build could be made to report itself as production by manipulating local
+state alone, silently disabling dev's `debugPrint` output with no
+crash-reporting SDK actually configured to take its place — and errors
+would go completely unlogged anywhere.
+
 ## Release Pipeline
 
 `.github/workflows/release.yml` runs on every push to `main`, as a
