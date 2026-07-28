@@ -1,8 +1,10 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../data/api_result.dart';
+import '../data/auth_repository.dart';
 import '../data/jobs_repository.dart';
 import '../models/job.dart';
+import '../providers/auth_provider.dart';
 
 part 'jobs_notifier.g.dart';
 
@@ -10,7 +12,11 @@ part 'jobs_notifier.g.dart';
 class JobsNotifier extends _$JobsNotifier {
   @override
   Future<List<Job>> build() async {
+    // Captured before the first await, per the 401-handling pattern:
+    // ref.read must run synchronously against the current container,
+    // not after this method has already suspended once.
     final repository = ref.read(jobsRepositoryProvider);
+    final authRepository = ref.read(authRepositoryProvider);
 
     // Step 1 — check the on-device cache first, no network call involved.
     final cachedJobs = await repository.getCachedJobs();
@@ -24,6 +30,16 @@ class JobsNotifier extends _$JobsNotifier {
 
     // Step 3 — now attempt the real network fetch.
     final result = await repository.getJobs();
+
+    // A 401 here means the session itself is no longer valid — checked
+    // ahead of the cache fallback below, since silently keeping the user
+    // on stale cached jobs would hide that they've been logged out until
+    // they next tried to do something that needed a fresh token.
+    if (result case Failure(statusCode: 401)) {
+      await authRepository.logout();
+      ref.read(onUnauthenticatedProvider)();
+      throw Exception('Your session has expired. Please log in again.');
+    }
 
     // Step 4 — decide what build() ultimately resolves to.
     return switch (result) {
