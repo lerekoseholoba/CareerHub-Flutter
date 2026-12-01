@@ -21,6 +21,12 @@ class HomeScreen extends ConsumerWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.logout),
+            // IconButton has no bare semanticsLabel argument of its own —
+            // tooltip is what actually feeds an icon-only button's
+            // accessible name into the semantics tree (and doubles as a
+            // visible long-press/hover hint), so an icon button performing
+            // an action with no visible text must always set one.
+            tooltip: 'Log out',
             onPressed: () {
               // Clear out user-specific job data before logging out so a
               // subsequent login doesn't briefly flash the previous

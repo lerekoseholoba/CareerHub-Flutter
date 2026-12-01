@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -100,7 +101,7 @@ class _FakeJobsNotifier extends JobsNotifier {
 ///
 /// Async because SharedPreferences.getInstance() is async even against
 /// the mock in-memory store — both call sites below must await this.
-_testOverrides() async {
+Future<List<Override>> _testOverrides() async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
 

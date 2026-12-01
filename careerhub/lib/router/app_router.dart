@@ -1,3 +1,4 @@
+// lib/router/app_router.dart
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -10,15 +11,19 @@ import '../screens/home_screen.dart';
 import '../screens/job_detail_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/profile_screen.dart';
+import '../features/job_applications/screens/applications_screen.dart'; // Part 6 — placeholder path, adjust once that screen exists
 import '../widgets/scaffold_with_nav_bar.dart';
 
 part 'app_router.g.dart';
 
 // this file tells us how to navigate between the different screens in the
 // app. It defines the routes and how they are structured, including the
-// navigation bar and the different branches for jobs and profile.
+// navigation bar and the different branches for jobs, applications, and
+// profile.
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<NavigatorState> _jobsBranchNavigatorKey =
+    GlobalKey<NavigatorState>();
+final GlobalKey<NavigatorState> _applicationsBranchNavigatorKey =
     GlobalKey<NavigatorState>();
 final GlobalKey<NavigatorState> _profileBranchNavigatorKey =
     GlobalKey<NavigatorState>();
@@ -98,7 +103,19 @@ GoRouter appRouter(Ref ref) {
               ),
             ],
           ),
-          // Branch 1 — Profile tab.
+          // Branch 1 — Applications tab (new). Its own navigator key, per
+          // the requirement that switching tabs must not lose the state
+          // of other tabs — each branch keeps an independent nav stack.
+          StatefulShellBranch(
+            navigatorKey: _applicationsBranchNavigatorKey,
+            routes: [
+              GoRoute(
+                path: '/applications',
+                builder: (context, state) => const ApplicationsScreen(),
+              ),
+            ],
+          ),
+          // Branch 2 — Profile tab.
           StatefulShellBranch(
             navigatorKey: _profileBranchNavigatorKey,
             routes: [

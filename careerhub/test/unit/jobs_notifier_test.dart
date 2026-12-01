@@ -87,7 +87,7 @@ void main() {
         // the whole async operation. A one-off container.read only
         // grabs a value and immediately lets go, leaving a gap where
         // the provider can be disposed mid-flight.
-        final subscription = container.listen(jobsProvider.future, (_, __) {});
+        final subscription = container.listen(jobsProvider.future, (_, _) {});
 
         expect(
           container.read(jobsProvider),
@@ -109,7 +109,7 @@ void main() {
 
         final container = buildContainer(mockRepository);
 
-        final subscription = container.listen(jobsProvider.future, (_, __) {});
+        final subscription = container.listen(jobsProvider.future, (_, _) {});
 
         expect(
           container.read(jobsProvider),
@@ -135,7 +135,7 @@ void main() {
 
       final container = buildContainer(mockRepository);
 
-      final subscription = container.listen(jobsProvider.future, (_, __) {});
+      final subscription = container.listen(jobsProvider.future, (_, _) {});
 
       await expectLater(subscription.read(), throwsA(isA<Exception>()));
       expect(container.read(jobsProvider), isA<AsyncError<List<Job>>>());
